@@ -120,7 +120,7 @@ func TestAdmissionOnRealEngine(t *testing.T) {
 	t.Run("spike_app_pr_takes_T1_with_the_worker_s_bot_share", func(t *testing.T) {
 		pa := pactivities.New()
 		stepAside(iactivities.New(), bactivities.New(), pa)
-		a := runPR(t, pa.BotShare, pactivities.Snap{Author: "tbhb-dev-pr-workflow-spike[bot]", Merged: true, Closed: true}, opened, merged)
+		a := runPR(t, pa.BotShare, pactivities.Snap{Author: "tbhb-dev-factory-workflows-spike[bot]", Merged: true, Closed: true}, opened, merged)
 		if got := a.Owners(); !slices.Equal(got, []string{"workflow"}) {
 			t.Errorf("RecordOwnership owners = %v, want [workflow]", got)
 		}

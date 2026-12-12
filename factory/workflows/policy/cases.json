@@ -73,7 +73,7 @@
    {
     "ref": "PR:o/r#1",
     "attrs": {
-     "author": "tbhb-dev-pr-workflow-spike[bot]",
+     "author": "tbhb-dev-factory-workflows-spike[bot]",
      "author_kind": "bot",
      "maker_family": "unknown"
     }
@@ -106,7 +106,7 @@
    {
     "ref": "PR:o/r#1",
     "attrs": {
-     "author": "tbhb-dev-pr-workflow-spike[bot]",
+     "author": "tbhb-dev-factory-workflows-spike[bot]",
      "author_kind": "bot",
      "maker_family": "unknown"
     }

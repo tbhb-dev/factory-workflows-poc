@@ -16,7 +16,7 @@ when { resource.author == "tbhb-dev-renovate[bot]" && context.canary.bucket < co
 
 @id("admit-pr-spike-app")
 permit (principal == Factory::Workflow::"pr", action == Factory::Action::"AdmitPR", resource)
-when { resource.author == "tbhb-dev-pr-workflow-spike[bot]" && context.canary.bucket < context.canary.bot_share };
+when { resource.author == "tbhb-dev-factory-workflows-spike[bot]" && context.canary.bucket < context.canary.bot_share };
 
 @id("review-tier-1")
 @review_tier("1")
