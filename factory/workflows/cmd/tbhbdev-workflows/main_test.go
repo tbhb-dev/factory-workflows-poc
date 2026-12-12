@@ -8,8 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/testsuite"
+	"go.temporal.io/sdk/worker"
 
 	bactivities "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/build/activities"
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/ownership"
@@ -20,6 +22,23 @@ import (
 )
 
 const prRef = "o/r#7"
+
+// onceRegistry fails the test when a name is registered twice. A real worker panics on that; the test
+// environment does not, which is how a duplicate went unnoticed.
+type onceRegistry struct {
+	worker.Registry
+	t    *testing.T
+	seen map[string]bool
+}
+
+func (r *onceRegistry) RegisterActivityWithOptions(a any, o activity.RegisterOptions) {
+	r.t.Helper()
+	if r.seen[o.Name] {
+		r.t.Errorf("activity %q registered twice", o.Name)
+	}
+	r.seen[o.Name] = true
+	r.Registry.RegisterActivityWithOptions(a, o)
+}
 
 // runPR runs the PR workflow on the real engine, registered as the worker main does.
 func runPR(t *testing.T, botShare int, snap pactivities.Snap, sigs ...pworkflow.Signal) *pactivities.Activities {
@@ -32,12 +51,16 @@ func runPR(t *testing.T, botShare int, snap pactivities.Snap, sigs ...pworkflow.
 	}
 	var suite testsuite.WorkflowTestSuite
 	env := suite.NewTestWorkflowEnvironment()
-	ia, pa := iactivities.New(), pactivities.New()
-	ia.RealDecide = true
+	ia, ba, pa := iactivities.New(), bactivities.New(), pactivities.New()
+	// The PR's stubs own the shared names, and the real engine owns Decide, so each name registers once. The SDK
+	// panics on a duplicate in a real worker, but the test environment silently lets the last one win.
+	ia.RealDecide, ia.Skip = true, pactivities.SharedNames
+	ba.Skip = pactivities.SharedNames
 	pa.BotShare, pa.RealDecide = botShare, true
 	pa.SetPR(prRef, snap)
-	register(env, ia, bactivities.New(), pa, eng)
-	pa.RegisterShared(env) // the PR test's stubs of ReadPR, ReadOwnership and the rest
+	reg := &onceRegistry{Registry: env, t: t, seen: map[string]bool{}}
+	register(reg, ia, ba, pa, eng)
+	pa.RegisterShared(reg) // the PR test's stubs of ReadPR, ReadOwnership and the rest
 	env.SetStartWorkflowOptions(client.StartWorkflowOptions{ID: "pr/o/r/7"})
 	for i, s := range sigs {
 		env.RegisterDelayedCallback(func() { env.SignalWorkflow("github_event", s) }, time.Duration(i+1)*time.Second)
