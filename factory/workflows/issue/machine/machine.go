@@ -99,7 +99,7 @@ func todoIgnored(s State, e Event) bool {
 
 // readFoundReady is a new Todo request on an issue that already reads Ready (rule 19), not an issue_marked_ready.
 func readFoundReady(s State, e Event) bool {
-	return e.markedTodo() && !todoIgnored(s, e) && e.Snapshot.Readiness == "Ready"
+	return e.markedTodo() && !todoIgnored(s, e) && e.Snapshot.Todo && e.Snapshot.Readiness == "Ready"
 }
 
 // refuses is T7 and T56's trigger: the gate fails or SetReady denies a Ready event, or the read found Ready on a

@@ -222,6 +222,13 @@ func TestBacklogReadinessBeforeTodoCheck(t *testing.T) {
 	if err != nil || s.Stage != Backlog || effs[0].Row != "T56" {
 		t.Fatalf("T56: %+v %v %v", s, effs, err)
 	}
+	// A Todo mark whose snapshot doesn't show Todo (a stale read) is T4, not T7, T56 or an unmatched row.
+	stale := mark
+	stale.Snapshot.Todo = false
+	s, effs, err = Apply(st(Backlog), stale)
+	if err != nil || s.Stage != Backlog || effs[len(effs)-1].Row != "T4" {
+		t.Fatalf("T4: %+v %v %v", s, effs, err)
+	}
 	s, effs, err = Apply(st(Refinement), bodyFail(deny(ready(false)))) // in refinement T56 needs no Todo
 	if err != nil || s.Stage != Backlog || effs[0].Row != "T56" {
 		t.Fatalf("T56 from refinement: %+v %v %v", s, effs, err)
