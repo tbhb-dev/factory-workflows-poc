@@ -46,13 +46,14 @@ func register(w worker.Registry, ia *iactivities.Activities, ba *bactivities.Act
 }
 
 // stepAside has the stubs leave the names that the real activities register: a real worker panics on a duplicate.
-// The PR's Share is 100 because the ownership stub is all a live run has of the canary's decision.
+// The PR's Share and BotShare are 100 because the ownership stub is all a live run has of the canary's decision;
+// the PRs the build opens are authored by the spike App's bot.
 func stepAside(ia *iactivities.Activities, ba *bactivities.Activities, pa *pactivities.Activities) {
 	ia.Skip = append(ia.Skip, bactivities.RealNames...)
 	ia.Skip = append(ia.Skip, "SignalWithStart")
 	ba.Skip = append(ba.Skip, bactivities.RealNames...)
 	pa.Skip = append(pa.Skip, pactivities.RealNames...)
-	pa.Share = 100
+	pa.Share, pa.BotShare = 100, 100
 }
 
 // workerOptions turns on worker deployment versioning when there is a build id (SPIKE_BUILD_ID, b-<sha12>): a

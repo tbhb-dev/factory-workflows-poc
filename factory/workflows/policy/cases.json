@@ -65,6 +65,71 @@
   "want": "deny"
  },
  {
+  "name": "spike_app_in_bot_share_admitted",
+  "principal": "Workflow:pr",
+  "action": "AdmitPR",
+  "resource": "PR:o/r#1",
+  "attrs": [
+   {
+    "ref": "PR:o/r#1",
+    "attrs": {
+     "author": "tbhb-dev-pr-workflow-spike[bot]",
+     "author_kind": "bot",
+     "maker_family": "unknown"
+    }
+   }
+  ],
+  "context": {
+   "canary": {
+    "bucket": 3,
+    "share": 0,
+    "bot_share": 10
+   },
+   "pr": {
+    "head": "h1",
+    "ci": "green",
+    "draft": false,
+    "has_owner": false,
+    "labels": [],
+    "path_classes": []
+   }
+  },
+  "want": "allow",
+  "reason": "admit-pr-spike-app"
+ },
+ {
+  "name": "spike_app_outside_bot_share_denied",
+  "principal": "Workflow:pr",
+  "action": "AdmitPR",
+  "resource": "PR:o/r#1",
+  "attrs": [
+   {
+    "ref": "PR:o/r#1",
+    "attrs": {
+     "author": "tbhb-dev-pr-workflow-spike[bot]",
+     "author_kind": "bot",
+     "maker_family": "unknown"
+    }
+   }
+  ],
+  "context": {
+   "canary": {
+    "bucket": 30,
+    "share": 0,
+    "bot_share": 10
+   },
+   "pr": {
+    "head": "h1",
+    "ci": "green",
+    "draft": false,
+    "has_owner": false,
+    "labels": [],
+    "path_classes": []
+   }
+  },
+  "want": "deny"
+ },
+ {
   "name": "opt_out_label_forbids_admission",
   "principal": "Workflow:pr",
   "action": "AdmitPR",

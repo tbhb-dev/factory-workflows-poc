@@ -14,6 +14,10 @@ when { resource.author_kind != "bot" && context.canary.bucket < context.canary.s
 permit (principal == Factory::Workflow::"pr", action == Factory::Action::"AdmitPR", resource)
 when { resource.author == "tbhb-dev-renovate[bot]" && context.canary.bucket < context.canary.bot_share };
 
+@id("admit-pr-spike-app")
+permit (principal == Factory::Workflow::"pr", action == Factory::Action::"AdmitPR", resource)
+when { resource.author == "tbhb-dev-pr-workflow-spike[bot]" && context.canary.bucket < context.canary.bot_share };
+
 @id("review-tier-1")
 @review_tier("1")
 @exclude_family("maker")
