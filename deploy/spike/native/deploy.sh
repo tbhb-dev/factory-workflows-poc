@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 # Copyright Tony Burns
-# Build a ref of the spike repo and make it the current build: the webhook edge, the dispatcher and the workflows worker.
+# Build a ref of the spike repo and make it the current build: the events edge, the dispatcher, the workflows worker and the ui.
 # Workflows in flight finish on the build they started on (worker deployment versioning, Pinned); new ones start on this build.
 # Usage: deploy.sh [--from PATH_OR_URL] REF      (default source: the public repo's origin)
 set -euo pipefail
@@ -22,8 +22,8 @@ mkdir -p "$B/$id"
 (cd "$src/factory/events" && go build -o "$B/$id/tbhbdev-events" ./cmd/tbhbdev-events)
 (cd "$src/factory/dispatcher" && go build -o "$B/$id/dispatcher" .)
 (cd "$src/factory/workflows" && go build -o "$B/$id/tbhbdev-workflows" ./cmd/tbhbdev-workflows)
-(cd "$src/factory/spike-cli" && go build -o "$B/$id/spike" .)
+(cd "$src/factory/ui" && go build -o "$B/$id/ui" .)
 
 cutover "$id"
 mkdir -p "$S/bin"
-for n in tbhbdev-events dispatcher tbhbdev-workflows spike; do ln -sfn "$B/$id/$n" "$S/bin/$n.current"; done
+for n in tbhbdev-events dispatcher tbhbdev-workflows ui; do ln -sfn "$B/$id/$n" "$S/bin/$n.current"; done

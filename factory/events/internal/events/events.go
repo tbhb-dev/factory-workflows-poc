@@ -51,7 +51,7 @@ func streamConfig() *nats.StreamConfig {
 }
 
 // Connect connects and makes sure the stream matches streamConfig. It retries until ctx ends, because the
-// service may start before NATS does. A stream of the same name from before (loop-worker's, on events.github.>)
+// service may start before NATS does. A stream of the same name from an earlier version (on events.github.>)
 // is updated in place, so its messages stay.
 func Connect(ctx context.Context, url string) (*Bus, error) {
 	var nc *nats.Conn

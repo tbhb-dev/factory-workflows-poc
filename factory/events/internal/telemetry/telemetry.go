@@ -2,8 +2,8 @@
 // Copyright Tony Burns
 
 // Package telemetry is the edge's OpenTelemetry: traces and metrics over OTLP/HTTP to a collector on loopback, the
-// correlation keys on a span, and the traceparent that rides on an event. It is the subset of loop-worker's
-// telemetry package the webhook receiver uses (no Temporal interceptor, no log bridge). SPIKE_OTEL=0 turns it off.
+// correlation keys on a span, and the traceparent that rides on an event. It has no Temporal interceptor and
+// no log bridge. SPIKE_OTEL=0 turns it off.
 package telemetry
 
 import (

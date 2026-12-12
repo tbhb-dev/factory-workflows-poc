@@ -3,7 +3,7 @@
 
 # ui
 
-The read-only web UI of the factory workflows, moved out of loop-worker and pointed at `factory/workflows`.
+The read-only web UI of the factory workflows, pointed at `factory/workflows`.
 
 - `/` lists the issue, build and PR workflows from Temporal visibility (`WorkflowId STARTS_WITH 'issue/'`, `'build/'`, `'pr/'`). The stage of an issue or PR comes from the workflow's `state` query.
 - `/workflow?id=<workflow id>` shows one workflow: its `state` query, its child workflows (`ParentWorkflowId`), and its history (signals, activities, children, the end).

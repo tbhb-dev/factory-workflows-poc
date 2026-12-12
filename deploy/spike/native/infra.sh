@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright Tony Burns
 #
-# Native fallback for deploy/spike/compose.yaml: the same NATS and Temporal, run as plain processes.
+# NATS and Temporal, run as plain processes.
 # Usage: infra.sh up|down|status   (SPIKE_STATE_DIR names the state folder)
 set -euo pipefail
 S=${SPIKE_STATE_DIR:?set SPIKE_STATE_DIR}

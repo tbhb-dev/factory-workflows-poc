@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 # Copyright Tony Burns
-# Usage: services.sh start|stop|kill NAME   (NAME: edge | dispatcher | workflows)   |  services.sh status
+# Usage: services.sh start|stop|kill NAME   (NAME: edge | dispatcher | workflows | ui)   |  services.sh status
 # Starts an instance as the current build (deploy/current). deploy.sh and rollback.sh normally do this.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); export SPIKE_LOCAL_ENV=${SPIKE_LOCAL_ENV:-}; . "$here/env.sh"; . "$here/cutover.sh"

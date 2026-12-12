@@ -2,8 +2,8 @@
 // Copyright Tony Burns
 
 // Package hookapp is the part of the GitHub API the edge uses: the App's webhook delivery list and redelivery,
-// authenticated with the App's own JWT (not an installation token). It is the hooks subset of loop-worker's
-// ghclient, without the request budget, memo, retries or secret scanner, none of which the edge uses.
+// authenticated with the App's own JWT (not an installation token). It has no request budget, memo,
+// retries or secret scanner, none of which the edge uses.
 package hookapp
 
 import (
