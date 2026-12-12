@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tony Burns
 
-// Command tbhbdev-workflows is the worker main. For the skeleton it registers the issue and build
+// Command tbhbdev-workflows is the worker main. For the skeleton it registers the issue, build and PR
 // workflows and every stub activity on each queue's worker.
 package main
 
@@ -19,6 +19,8 @@ import (
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/queues"
 	iactivities "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/issue/activities"
 	iworkflow "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/issue/workflow"
+	pactivities "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/pr/activities"
+	pworkflow "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/pr/workflow"
 )
 
 func main() {
@@ -30,13 +32,14 @@ func main() {
 		log.Fatal(err)
 	}
 	defer c.Close()
-	ia, ba := iactivities.New(), bactivities.New()
+	ia, ba, pa := iactivities.New(), bactivities.New(), pactivities.New()
 	var ws []worker.Worker
 	for _, q := range []string{queues.Workflows, queues.WorkflowsAPI, queues.WorkflowsGitHub, queues.WorkflowsRuns,
 		queues.WorkflowsChecks, queues.WorkflowsPolicy, queues.WorkflowsStart, queues.WorkflowsEvents} {
 		w := worker.New(c, q, worker.Options{})
 		iworkflow.Register(w, ia)
 		bworkflow.Register(w, ba)
+		pworkflow.Register(w, pa)
 		if err := w.Start(); err != nil {
 			log.Fatal(err)
 		}
