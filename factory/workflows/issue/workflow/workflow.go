@@ -175,13 +175,18 @@ func Issue(ctx workflow.Context) error {
 	info := workflow.GetInfo(ctx)
 	d := &driver{skeleton: mode.FromNamespace(info.Namespace) == mode.Skeleton, id: info.WorkflowExecution.ID}
 	ch := workflow.GetSignalChannel(ctx, "github_event")
+	s := machine.State{Issue: issueRef(d.id), Stage: machine.Start}
+	// The UI (factory/ui) reads the machine state through this query. A query writes no history, so it does not change replay.
+	if err := workflow.SetQueryHandler(ctx, "state", func() (machine.State, error) { return s, nil }); err != nil {
+		return err
+	}
 	var first Signal
 	ch.Receive(ctx, &first)
 	trig := first.event()
 	start := machine.Event{Kind: machine.KStart, Trigger: &trig, Delivery: first.Delivery, Sender: first.Sender,
 		Snapshot: machine.Snapshot{State: "open", Readiness: trig.Readiness}, Gate: trig.Gate}
 	// Skeleton: the snapshot comes from the trigger, with no ReadIssue (the stub has nothing real to read).
-	s := d.apply(ctx, machine.State{Issue: issueRef(d.id), Stage: machine.Start}, start)
+	s = d.apply(ctx, s, start)
 
 	for s.Stage != machine.Closed {
 		sel := workflow.NewSelector(ctx)
