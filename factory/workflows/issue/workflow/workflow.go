@@ -105,17 +105,23 @@ func (d *driver) ref() string {
 
 func (d *driver) apply(ctx workflow.Context, s machine.State, e machine.Event) machine.State {
 	e.Answers = map[string]policy.Decision{}
+	var err error
 	for _, g := range gates(e) {
 		var dec policy.Decision
-		if err := d.call(ctx, policy.DecideName, d.request(g, e), &dec); err != nil {
-			dec = policy.Decision{Outcome: policy.Deny}
+		// An error here is a fault, not a denial: the activity has already used its retries.
+		if err = d.call(ctx, policy.DecideName, d.request(g, e), &dec); err != nil {
+			break
 		}
 		e.Answers[g] = dec
 	}
 	if e.Trigger != nil {
 		e.Trigger.Gate.Pass = true
 	}
-	ns, effs, err := machine.Apply(s, e)
+	var ns machine.State
+	var effs []machine.Effect
+	if err == nil {
+		ns, effs, err = machine.Apply(s, e)
+	}
 	if err != nil { // rule 7: record issue_fault and take hold incident. HandleFault is left for later.
 		_ = d.call(ctx, "RecordEvent", events.Event{Kind: events.Fault("issue"), WorkflowID: d.id}, nil)
 		ns = s

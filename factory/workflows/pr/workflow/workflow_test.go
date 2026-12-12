@@ -4,9 +4,11 @@
 package workflow_test
 
 import (
+	"errors"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/mock"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/testsuite"
 
@@ -76,4 +78,27 @@ func TestWorkerRegistration(t *testing.T) {
 	iworkflow.Register(env, iactivities.New())
 	bworkflow.Register(env, bactivities.New())
 	workflow.Register(env, activities.New())
+}
+
+// TestDecideErrorIsAFault: a Decide activity that keeps failing must not read as a denial. A denial of AdmitPR
+// takes T2 and records the loop as owner; a fault records pr_fault and records no owner at all.
+func TestDecideErrorIsAFault(t *testing.T) {
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+	a := activities.New()
+	a.SetPR(prRef, activities.Snap{Author: "ann"})
+	workflow.ForceLive = true
+	t.Cleanup(func() { workflow.ForceLive = false })
+	workflow.Register(env, a)
+	a.RegisterShared(env)
+	env.OnActivity("Decide", mock.Anything, mock.Anything).Return(nil, errors.New("engine down"))
+	env.SetStartWorkflowOptions(client.StartWorkflowOptions{ID: "pr/o/r/7"})
+	env.RegisterDelayedCallback(func() { env.SignalWorkflow("github_event", opened) }, time.Second)
+	env.ExecuteWorkflow("PR")
+	if got := a.Owners(); len(got) != 0 {
+		t.Errorf("RecordOwnership owners = %v, want none: a Decide error must not read as a deny", got)
+	}
+	if n := a.Calls("RecordEvent"); n == 0 {
+		t.Error("RecordEvent = 0, want the pr_fault event")
+	}
 }

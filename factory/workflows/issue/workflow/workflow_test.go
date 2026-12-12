@@ -4,9 +4,11 @@
 package workflow_test
 
 import (
+	"errors"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/mock"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/testsuite"
 
@@ -57,4 +59,26 @@ func TestWorkflow(t *testing.T) {
 			t.Errorf("ownership changes = %d, want 0", n)
 		}
 	})
+}
+
+// TestDecideErrorIsAFault: a Decide activity that keeps failing must not read as a denial. The issue takes
+// hold incident and records issue_fault; it starts no build.
+func TestDecideErrorIsAFault(t *testing.T) {
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+	ia := iactivities.New()
+	workflow.Register(env, ia)
+	bworkflow.Register(env, bactivities.New())
+	env.OnActivity("Decide", mock.Anything, mock.Anything).Return(nil, errors.New("engine down"))
+	env.SetStartWorkflowOptions(client.StartWorkflowOptions{ID: "issue/o/r/5"})
+	bworkflow.Starts.Store(0)
+	ready := workflow.Signal{Delivery: "d1", Kind: "issues", Action: "edited", Sender: "ann", Fields: map[string]string{"readiness": "Ready"}}
+	env.RegisterDelayedCallback(func() { env.SignalWorkflow("github_event", ready) }, time.Second)
+	env.ExecuteWorkflow("Issue")
+	if n := ia.Events("issue_fault"); n != 1 {
+		t.Errorf("issue_fault = %d, want 1", n)
+	}
+	if n := bworkflow.Starts.Load(); n != 0 {
+		t.Errorf("build starts = %d, want 0", n)
+	}
 }

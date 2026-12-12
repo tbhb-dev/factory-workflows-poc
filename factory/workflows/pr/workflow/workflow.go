@@ -71,15 +71,17 @@ func (d *driver) event(ctx workflow.Context, g Signal) machine.Event {
 }
 
 // gates are the decisions a candidate row names (machine rule 8 of the issue workflow, the same pattern).
-func (d *driver) gates(ctx workflow.Context, s machine.State, e *machine.Event) {
+// A Decide error is returned, not turned into a denial: the activity has already used its retries.
+func (d *driver) gates(ctx workflow.Context, s machine.State, e *machine.Event) (err error) {
 	e.Answers = map[string]policy.Decision{}
 	ask := func(req policy.Request) {
-		action := string(req.Action)
-		var dec policy.Decision
-		if err := d.call(ctx, policy.DecideName, req, &dec); err != nil {
-			dec = policy.Decision{Outcome: policy.Deny}
+		if err != nil {
+			return
 		}
-		e.Answers[action] = dec
+		var dec policy.Decision
+		if err = d.call(ctx, policy.DecideName, req, &dec); err == nil {
+			e.Answers[string(req.Action)] = dec
+		}
 	}
 	t := e
 	if e.Kind == machine.KStart && e.Trigger != nil {
@@ -112,17 +114,22 @@ func (d *driver) gates(ctx workflow.Context, s machine.State, e *machine.Event) 
 			Attrs:   map[policy.Ref]map[string]any{res: {"author": t.Snapshot.Author, "author_kind": "person", "maker_family": "unknown"}},
 			Context: policy.HandBackContext{Trigger: "opt_out_label"}})
 	}
+	return err
 }
 
 func (d *driver) apply(ctx workflow.Context, s machine.State, e machine.Event) machine.State {
 	if e.Trigger != nil {
 		e.Snapshot, e.Skeleton = e.Trigger.Snapshot, d.skeleton
 	}
-	d.gates(ctx, s, &e)
+	err := d.gates(ctx, s, &e)
 	if e.Trigger != nil {
 		e.Trigger.Answers = e.Answers
 	}
-	ns, effs, err := machine.Apply(s, e)
+	var ns machine.State
+	var effs []machine.Effect
+	if err == nil {
+		ns, effs, err = machine.Apply(s, e)
+	}
 	if err != nil { // issue pattern: record pr_fault and hold incident. HandleFault is left for later.
 		_ = d.call(ctx, "RecordEvent", events.Event{Kind: events.Fault("pr"), WorkflowID: d.id}, nil)
 		ns = s
