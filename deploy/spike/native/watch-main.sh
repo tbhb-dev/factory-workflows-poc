@@ -14,8 +14,14 @@ while :; do
     sha=$(git ls-remote "https://github.com/$SPIKE_REPO.git" refs/heads/main | cut -f1)
     cur=$(cat "$D/current" 2>/dev/null || true)
     if [ -n "$sha" ] && [ "b-${sha:0:12}" != "$cur" ] && [ "b-${sha:0:12}" != "$(cat "$D/failed" 2>/dev/null || true)" ]; then
-      concl=$("$(ls "$S/bin/loop-worker.current" 2>/dev/null || echo "$S/bin/loop-worker")" gh GET "/repos/$SPIKE_REPO/commits/$sha/check-runs" 2>/dev/null |
-        python3 -c 'import json,sys;print(next((c["conclusion"] for c in json.load(sys.stdin)["check_runs"] if c["name"]=="conclusion"),""))' 2>/dev/null || true)
+      # The repo is public: read the check runs without a token (the loop-worker App client is gone). That is 60 requests an
+      # hour, so a commit that is not green yet is looked at once a minute and a half, not on every poll.
+      now=$(date +%s)
+      if [ "$sha" != "${last_sha:-}" ] || [ $((now - ${last_at:-0})) -ge 90 ]; then
+        last_sha=$sha last_at=$now
+        concl=$(curl -fsS -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$SPIKE_REPO/commits/$sha/check-runs" 2>/dev/null |
+          python3 -c 'import json,sys;print(next((c["conclusion"] for c in json.load(sys.stdin)["check_runs"] if c["name"]=="conclusion"),""))' 2>/dev/null || true)
+      else concl=; fi
       if [ "$concl" = success ]; then
         log "main $sha is green; deploying"
         "$here/deploy.sh" "$sha" || { log "deploy of $sha failed"; echo "b-${sha:0:12}" >"$D/failed"; }
