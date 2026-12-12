@@ -28,7 +28,7 @@ func TestWorkflow(t *testing.T) {
 		env.SetStartWorkflowOptions(client.StartWorkflowOptions{ID: "issue/o/r/5"})
 		bworkflow.Starts.Store(0)
 
-		ready := workflow.Signal{Delivery: "d1", Kind: "issues", Action: "edited", Sender: "ann", Fields: map[string]string{"readiness": "Ready"}}
+		ready := workflow.Signal{Delivery: "d1", Kind: "issues", Action: "edited", Sender: "ann", Fields: map[string]string{"readiness": "Ready", "todo": "true"}}
 		send := func(at time.Duration, sig workflow.Signal) {
 			env.RegisterDelayedCallback(func() { env.SignalWorkflow("github_event", sig) }, at)
 		}
@@ -72,7 +72,7 @@ func TestDecideErrorIsAFault(t *testing.T) {
 	env.OnActivity("Decide", mock.Anything, mock.Anything).Return(nil, errors.New("engine down"))
 	env.SetStartWorkflowOptions(client.StartWorkflowOptions{ID: "issue/o/r/5"})
 	bworkflow.Starts.Store(0)
-	ready := workflow.Signal{Delivery: "d1", Kind: "issues", Action: "edited", Sender: "ann", Fields: map[string]string{"readiness": "Ready"}}
+	ready := workflow.Signal{Delivery: "d1", Kind: "issues", Action: "edited", Sender: "ann", Fields: map[string]string{"readiness": "Ready", "todo": "true"}}
 	env.RegisterDelayedCallback(func() { env.SignalWorkflow("github_event", ready) }, time.Second)
 	env.ExecuteWorkflow("Issue")
 	if n := ia.Events("issue_fault"); n != 1 {
@@ -115,5 +115,80 @@ func TestStateQuery(t *testing.T) {
 	}
 	if after == "" || after == before {
 		t.Errorf("stage after the first signal = %q, before = %q; want a different, nonempty stage", after, before)
+	}
+}
+
+// TestRedeliveredEventAppliesOnce is S2: GitHub sends one delivery twice. The second send must not take a row
+// (it used to take T45 and record a github_event).
+func TestRedeliveredEventAppliesOnce(t *testing.T) {
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+	ia := iactivities.New()
+	workflow.Register(env, ia)
+	bworkflow.Register(env, bactivities.New())
+	env.SetStartWorkflowOptions(client.StartWorkflowOptions{ID: "issue/o/r/9002"})
+	opened := workflow.Signal{Delivery: "S2-D1", Kind: "issues", Action: "opened", Sender: "ann"}
+	env.RegisterDelayedCallback(func() { env.SignalWorkflow("github_event", opened) }, time.Second)
+	env.RegisterDelayedCallback(func() { env.SignalWorkflow("github_event", opened) }, 2*time.Second)
+	env.RegisterDelayedCallback(func() {
+		env.SignalWorkflow("github_event", workflow.Signal{Delivery: "S2-D2", Kind: "issues", Action: "closed", Sender: "ann"})
+	}, 3*time.Second)
+	env.ExecuteWorkflow("Issue")
+	if err := env.GetWorkflowError(); err != nil {
+		t.Fatal(err)
+	}
+	if n := ia.Events("github_event"); n != 0 {
+		t.Errorf("github_event (T45, the repeat) = %d, want 0", n)
+	}
+}
+
+// run sends the signals one second apart, ending with a close, and returns the build starts and the activities.
+func run(t *testing.T, sigs ...workflow.Signal) (builds int64, ia *iactivities.Activities) {
+	t.Helper()
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+	ia = iactivities.New()
+	workflow.Register(env, ia)
+	bworkflow.Register(env, bactivities.New())
+	env.SetStartWorkflowOptions(client.StartWorkflowOptions{ID: "issue/o/r/5"})
+	bworkflow.Starts.Store(0)
+	sigs = append(sigs, workflow.Signal{Delivery: "dz", Kind: "issues", Action: "closed", Sender: "ann"})
+	for i, sig := range sigs {
+		env.RegisterDelayedCallback(func() { env.SignalWorkflow("github_event", sig) }, time.Duration(i+1)*time.Second)
+	}
+	env.ExecuteWorkflow("Issue")
+	if err := env.GetWorkflowError(); err != nil {
+		t.Fatal(err)
+	}
+	return bworkflow.Starts.Load(), ia
+}
+
+func sig(d, action string, fields map[string]string) workflow.Signal {
+	return workflow.Signal{Delivery: d, Kind: "issues", Action: action, Sender: "ann", Fields: fields}
+}
+
+// TestTodoGatesTheBuild covers parked_ready, todo_at_start, todo_after_edit and ignore_status_outputs end to end.
+func TestTodoGatesTheBuild(t *testing.T) {
+	ready := map[string]string{"readiness": "Ready"}
+	todoReady := map[string]string{"readiness": "Ready", "todo": "true"}
+	for name, c := range map[string]struct {
+		sigs   []workflow.Signal
+		builds int64
+	}{
+		"parked_ready":                {[]workflow.Signal{sig("d1", "edited", ready)}, 0},
+		"parked_ready_stays_parked":   {[]workflow.Signal{sig("d1", "edited", ready), sig("d2", "edited", ready)}, 0},
+		"todo_at_start":               {[]workflow.Signal{sig("d1", "status_changed", nil)}, 0},
+		"ready_with_todo_at_start":    {[]workflow.Signal{sig("d1", "edited", todoReady)}, 1},
+		"todo_then_ready":             {[]workflow.Signal{sig("d1", "status_changed", nil), sig("d2", "edited", ready)}, 1},
+		"ready_then_todo_refines":     {[]workflow.Signal{sig("d1", "edited", ready), sig("d2", "status_changed", nil)}, 0}, // T7, not T6
+		"ignore_status_outputs":       {[]workflow.Signal{sig("d1", "edited", todoReady), sig("d2", "status_changed", nil), sig("d3", "status_changed", nil)}, 1},
+		"todo_after_edit":             {[]workflow.Signal{sig("d1", "status_changed", nil), sig("d2", "edited", nil)}, 0},
+		"ready_after_todo_after_edit": {[]workflow.Signal{sig("d1", "edited", nil), sig("d2", "status_changed", nil), sig("d3", "edited", ready)}, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if builds, _ := run(t, c.sigs...); builds != c.builds {
+				t.Errorf("build starts = %d, want %d", builds, c.builds)
+			}
+		})
 	}
 }

@@ -60,6 +60,15 @@ func Fields(kind string, p obj) map[string]string {
 	if i, k, _, ok := ids.ParseBuildBranch(f["head_ref"]); ok {
 		f["build_key"] = strconv.Itoa(i) + "/" + strconv.Itoa(k)
 	}
+	if kind == "issues" {
+		// The new Status of a status_changed. The member's shape isn't in GitHub's pages that the design read,
+		// so take a bare ID or an object with an `id`.
+		if v := get(p, "status"); v != nil {
+			if f["status_id"] = str(v); f["status_id"] == "" {
+				f["status_id"] = str(v, "id")
+			}
+		}
+	}
 	// Graph events carry one issue's repository in *_repo; the other is the event's own repository.
 	pair := func(name string) {
 		f[name+"_number"] = str(p, name, "number")

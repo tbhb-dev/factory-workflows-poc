@@ -15,16 +15,22 @@ import (
 
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/contracts"
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/events"
+	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/github"
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/mode"
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/ownership"
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/policy"
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/queues"
+	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/runs"
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/pr/activities"
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/pr/machine"
 )
 
 // ForceLive makes a test run in live mode: the test environment's namespace can't be set.
 var ForceLive bool
+
+// ForceReview makes a test take the review path, which a live namespace takes without it. ForceLive alone
+// leaves the stubs' run activities out of the path.
+var ForceReview bool
 
 // Signal is the dispatcher's github_event payload.
 type Signal struct {
@@ -42,6 +48,7 @@ type driver struct {
 var queueOf = map[string]string{
 	"RecordEvent": queues.WorkflowsEvents, policy.DecideName: queues.WorkflowsPolicy, "ReadOwnership": queues.WorkflowsAPI,
 	"RecordOwnership": queues.WorkflowsAPI, "TransferOwnership": queues.WorkflowsAPI, "SignalWithStart": queues.WorkflowsStart,
+	runs.LaunchRunName: queues.WorkflowsRuns, runs.AwaitRunName: queues.WorkflowsRuns, runs.CheckRunOutputName: queues.WorkflowsChecks,
 }
 
 func (d *driver) call(ctx workflow.Context, name string, in, out any) error {
@@ -53,8 +60,47 @@ func (d *driver) call(ctx workflow.Context, name string, in, out any) error {
 	if name == policy.DecideName { // policy/overview.md: 10 s, 2 min, the read retry
 		o.StartToCloseTimeout, o.ScheduleToCloseTimeout = 10*time.Second, 2*time.Minute
 	}
+	switch name {
+	case runs.AwaitRunName: // pr/activities.md: heartbeat 3 min
+		o.StartToCloseTimeout, o.HeartbeatTimeout = 2*time.Hour, 3*time.Minute
+		o.RetryPolicy = &temporal.RetryPolicy{MaximumAttempts: 5}
+	case github.EnqueuePRName: // a refusal for checks still running or no approval yet waits and retries
+		o.RetryPolicy = &temporal.RetryPolicy{InitialInterval: 30 * time.Second, BackoffCoefficient: 1, MaximumAttempts: 60,
+			NonRetryableErrorTypes: []string{github.HeadMoved}}
+	}
 	ctx = workflow.WithActivityOptions(ctx, o)
 	return workflow.ExecuteActivity(ctx, name, in).Get(ctx, out)
+}
+
+// review is the live path from Ready to the merge queue, a straight line with no machine rows yet: a review
+// run judges the head, the verdict posts as a review, and a GO enqueues the PR at that head. A BLOCK, or a
+// run that gave no verdict, records pr_fault and holds the PR for an operator; there is no fix round yet.
+// It returns whether the PR is enqueued.
+func (d *driver) review(ctx workflow.Context) bool {
+	var snap github.PRSnapshot
+	if err := d.call(ctx, "ReadPR", github.ReadInput{Ref: d.refStr()}, &snap); err != nil {
+		return false
+	}
+	name := fmt.Sprintf("review-%s-%d-%.8s", d.ref.Repo, d.ref.N, snap.Head)
+	var l runs.Launched
+	var rec runs.Record
+	var out runs.Output
+	if d.call(ctx, runs.LaunchRunName, runs.Request{Name: name, Profile: runs.ProfileReview, Ref: snap.HeadRef, Prompt: reviewBrief(d.refStr(), snap)}, &l) != nil ||
+		d.call(ctx, runs.AwaitRunName, l, &rec) != nil ||
+		d.call(ctx, runs.CheckRunOutputName, map[string]any{"Record": rec, "Profile": runs.Profile{Name: runs.ProfileReview}}, &out) != nil ||
+		out.State != "met" {
+		return false
+	}
+	if d.call(ctx, github.PostReviewName, github.ReviewInput{Ref: d.refStr(), Head: snap.Head, Verdict: rec.Verdict, Note: rec.Tail}, nil) != nil || rec.Verdict != "GO" {
+		return false
+	}
+	return d.call(ctx, github.EnqueuePRName, github.EnqueueInput{Ref: d.refStr(), Head: snap.Head}, nil) == nil
+}
+
+func reviewBrief(ref string, s github.PRSnapshot) string {
+	return fmt.Sprintf(`You review pull request %s (branch %s, head %s). You did not write it. The checkout is that branch, read-only for you: do not edit, commit or push, and call no GitHub tool.
+Read the diff against origin/main, check that it does what its description says, builds, and has tests where it should. Then end your answer with a Summary, any Findings, and what you verified, and make the very last line exactly "VERDICT: GO" if it can merge or "VERDICT: BLOCK" if it can't.
+`, ref, s.HeadRef, s.Head)
 }
 
 func (d *driver) refStr() string { return fmt.Sprintf("%s/%s#%d", d.ref.Owner, d.ref.Repo, d.ref.N) }
@@ -204,6 +250,10 @@ func PR(ctx workflow.Context) error {
 	trig := d.event(ctx, first)
 	s = d.apply(ctx, s,
 		machine.Event{Kind: machine.KStart, Trigger: &trig, Delivery: first.Delivery, Sender: first.Sender})
+	if (ForceReview || mode.FromNamespace(info.Namespace) == mode.Live) && s.Stage == machine.Ready && !d.review(ctx) { // live: from Ready to the merge queue
+		_ = d.call(ctx, "RecordEvent", events.Event{Kind: events.Fault("pr"), WorkflowID: d.id}, nil)
+		s.Holds = append(s.Holds, machine.Incident)
+	}
 	for !ended(s.Stage) {
 		var g Signal
 		ch.Receive(ctx, &g)

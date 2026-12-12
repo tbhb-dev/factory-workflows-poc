@@ -27,7 +27,7 @@ import (
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/github"
 )
 
-// Repo is the only repository a live run may read.
+// Repo is the repository a client may touch unless Options.Repo names another.
 const Repo = "tbhb-dev/tbhbdev-testing"
 
 // agentPrefix marks the branch of a PR that an agent run opened.
@@ -38,6 +38,7 @@ type Options struct {
 	AppID          string
 	InstallationID string
 	KeyPEM         []byte // the key, held in memory only; never logged
+	Repo           string // the one repository this client may touch; default Repo
 	StaticToken    string // tests only
 	HTTP           *http.Client
 	Now            func() time.Time
@@ -61,6 +62,9 @@ type cached struct {
 func New(o Options) *Client {
 	if o.BaseURL == "" {
 		o.BaseURL = "https://api.github.com"
+	}
+	if o.Repo == "" {
+		o.Repo = Repo
 	}
 	if o.HTTP == nil {
 		o.HTTP = &http.Client{Timeout: 30 * time.Second}
@@ -97,7 +101,23 @@ func (c *Client) bearer(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", errors.New("github: cannot sign the app JWT")
 	}
-	req, _ := http.NewRequestWithContext(ctx, "POST", c.o.BaseURL+"/app/installations/"+c.o.InstallationID+"/access_tokens", nil)
+	inst := c.o.InstallationID
+	if inst == "" { // the App's installation on this client's repository
+		r, _ := http.NewRequestWithContext(ctx, "GET", c.o.BaseURL+"/repos/"+c.o.Repo+"/installation", nil)
+		r.Header.Set("Authorization", "Bearer "+jwt)
+		r.Header.Set("Accept", "application/vnd.github+json")
+		rr, err := c.o.HTTP.Do(r)
+		if err != nil {
+			return "", err
+		}
+		defer rr.Body.Close()
+		var in struct{ ID int64 }
+		if rr.StatusCode/100 != 2 || json.NewDecoder(rr.Body).Decode(&in) != nil || in.ID == 0 {
+			return "", fmt.Errorf("github: no installation on %s: status %d", c.o.Repo, rr.StatusCode)
+		}
+		inst = strconv.FormatInt(in.ID, 10)
+	}
+	req, _ := http.NewRequestWithContext(ctx, "POST", c.o.BaseURL+"/app/installations/"+inst+"/access_tokens", nil)
 	req.Header.Set("Authorization", "Bearer "+jwt)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	resp, err := c.o.HTTP.Do(req)
@@ -158,17 +178,17 @@ func (c *Client) get(ctx context.Context, path, etag string) (body []byte, newTa
 }
 
 // split checks the reference against the one repository a live run may read.
-func split(ref string) (path string, n int, err error) {
+func (c *Client) split(ref string) (path string, n int, err error) {
 	repo, num, ok := strings.Cut(ref, "#")
 	n, aerr := strconv.Atoi(num)
-	if !ok || aerr != nil || repo != Repo {
-		return "", 0, fmt.Errorf("github: %q is not a reference in %s", ref, Repo)
+	if !ok || aerr != nil || repo != c.o.Repo {
+		return "", 0, fmt.Errorf("github: %q is not a reference in %s", ref, c.o.Repo)
 	}
 	return "/repos/" + repo, n, nil
 }
 
 func (c *Client) ReadIssue(ctx context.Context, in github.ReadInput) (github.IssueSnapshot, error) {
-	root, n, err := split(in.Ref)
+	root, n, err := c.split(in.Ref)
 	if err != nil {
 		return github.IssueSnapshot{}, err
 	}
@@ -190,6 +210,7 @@ func (c *Client) ReadIssue(ctx context.Context, in github.ReadInput) (github.Iss
 		StateReason string `json:"state_reason"`
 		Body        string `json:"body"`
 		UpdatedAt   string `json:"updated_at"`
+		Title       string `json:"title"`
 		Type        *struct{ Name string }
 	}
 	if err := json.Unmarshal(body, &r); err != nil {
@@ -197,7 +218,7 @@ func (c *Client) ReadIssue(ctx context.Context, in github.ReadInput) (github.Iss
 	}
 	sum := sha256.Sum256([]byte(r.Body))
 	s := github.IssueSnapshot{Ref: in.Ref, ETag: tag, State: r.State, StateReason: r.StateReason, UpdatedAt: r.UpdatedAt,
-		BodyRevision: hex.EncodeToString(sum[:])[:12]}
+		BodyRevision: hex.EncodeToString(sum[:])[:12], Title: r.Title, Body: r.Body}
 	if r.Type != nil {
 		s.Type = r.Type.Name
 	}
@@ -208,7 +229,7 @@ func (c *Client) ReadIssue(ctx context.Context, in github.ReadInput) (github.Iss
 }
 
 func (c *Client) ReadPR(ctx context.Context, in github.ReadInput) (github.PRSnapshot, error) {
-	root, n, err := split(in.Ref)
+	root, n, err := c.split(in.Ref)
 	if err != nil {
 		return github.PRSnapshot{}, err
 	}
@@ -238,7 +259,7 @@ func (c *Client) ReadPR(ctx context.Context, in github.ReadInput) (github.PRSnap
 	if err := json.Unmarshal(body, &r); err != nil {
 		return github.PRSnapshot{}, errors.New("github: bad pull response")
 	}
-	s := github.PRSnapshot{Ref: in.Ref, ETag: tag, Author: r.User.Login, Head: r.Head.SHA, Base: r.Base.Ref, Draft: r.Draft,
+	s := github.PRSnapshot{Ref: in.Ref, ETag: tag, Author: r.User.Login, Head: r.Head.SHA, HeadRef: r.Head.Ref, Base: r.Base.Ref, Draft: r.Draft,
 		Merged: r.Merged, Closed: r.State == "closed", UpdatedAt: r.UpdatedAt}
 	switch {
 	case strings.HasSuffix(r.User.Login, "[bot]"):
