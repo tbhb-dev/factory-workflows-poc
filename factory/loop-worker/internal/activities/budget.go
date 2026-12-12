@@ -6,7 +6,6 @@ package activities
 import (
 	"context"
 	"errors"
-	"time"
 
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/interceptor"
@@ -16,24 +15,19 @@ import (
 	"github.com/tbhb-dev/pr-workflow-spike/factory/loop-worker/internal/wf"
 )
 
-const (
-	minBudgetWait = 15 * time.Second
-	maxBudgetWait = 5 * time.Minute
-)
-
-// budgetError turns a ghclient.BudgetError into a retryable application error with the client's wait as the
-// next retry delay (bounded); any other error is returned unchanged.
+// budgetError turns a ghclient.BudgetError into a non-retryable application error: the activity does not retry
+// a refusal (nothing was sent, and retrying inside the budget window only repeats it), and the calling workflow
+// waits on its own reconcile timer. Any other error is returned unchanged.
 func budgetError(err error) error {
 	var be *ghclient.BudgetError
 	if !errors.As(err, &be) {
 		return err
 	}
-	d := min(max(be.RetryAfter, minBudgetWait), maxBudgetWait)
-	return temporal.NewApplicationErrorWithOptions(err.Error(), wf.ErrBudget, temporal.ApplicationErrorOptions{NextRetryDelay: d, Cause: err})
+	return temporal.NewNonRetryableApplicationError(err.Error(), wf.ErrBudget, err)
 }
 
 // GitHubInterceptor wraps every activity of a worker: it counts the GitHub requests the activity sends (all
-// clients) and logs the count with the activity name, and it maps a budget refusal to the retryable error.
+// clients) and logs the count with the activity name, and it maps a budget refusal to the non-retryable error.
 type GitHubInterceptor struct{ interceptor.InterceptorBase }
 
 func (GitHubInterceptor) InterceptActivity(_ context.Context, next interceptor.ActivityInboundInterceptor) interceptor.ActivityInboundInterceptor {

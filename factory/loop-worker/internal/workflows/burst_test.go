@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/mock"
+	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/temporal"
+	"go.temporal.io/sdk/workflow"
 
 	"github.com/tbhb-dev/pr-workflow-spike/factory/loop-worker/internal/wf"
 )
@@ -95,7 +97,8 @@ func TestQuietEventsSkipTheRead(t *testing.T) {
 	}
 }
 
-// V3: a budget refusal that outlasts the activity's attempts makes the PR workflow wait and read again.
+// V1 (regression): a refused ReadPR does not fail P and is not retried by the activity; P waits on its reconcile
+// timer and the next read succeeds.
 func TestBudgetRefusalWaitsAndRetries(t *testing.T) {
 	var calls atomic.Int64
 	f := &fakeGH{}
@@ -103,8 +106,8 @@ func TestBudgetRefusalWaitsAndRetries(t *testing.T) {
 	env := newEnv(t, f)
 	env.OnActivity(wf.ActReadPR, mock.Anything, mock.Anything, mock.Anything).Return(func(context.Context, string, int) (wf.PRState, error) {
 		n := calls.Add(1)
-		if n <= 12 { // the first two tries (5 attempts each) are refused
-			return wf.PRState{}, temporal.NewApplicationError("request budget: ceiling", wf.ErrBudget)
+		if n <= 2 { // the first two reads are refused, one call each
+			return wf.PRState{}, temporal.NewNonRetryableApplicationError("request budget: ceiling", wf.ErrBudget, nil)
 		}
 		st := green("h1")
 		st.Merged, st.Open = true, false
@@ -114,18 +117,18 @@ func TestBudgetRefusalWaitsAndRetries(t *testing.T) {
 	if !env.IsWorkflowCompleted() || env.GetWorkflowError() != nil {
 		t.Fatalf("workflow: %v", env.GetWorkflowError())
 	}
-	if calls.Load() != 13 {
-		t.Fatalf("read calls = %d, want 13", calls.Load())
+	if calls.Load() != 3 {
+		t.Fatalf("read calls = %d, want 3", calls.Load())
 	}
 }
 
-// A budget that never frees fails the workflow only after the longest wait.
-func TestBudgetRefusalGivesUpAfterTheLongestWait(t *testing.T) {
+// AC2: a budget that refuses for an hour raises the platform fault class (the test above shows two refusals do not).
+func TestBudgetRefusalForAnHourIsAPlatformFault(t *testing.T) {
 	env := newEnv(t, &fakeGH{read: func(int) wf.PRState { return pendingState("h1") }})
-	env.OnActivity(wf.ActReadPR, mock.Anything, mock.Anything, mock.Anything).Return(wf.PRState{}, temporal.NewApplicationError("request budget", wf.ErrBudget))
+	env.OnActivity(wf.ActReadPR, mock.Anything, mock.Anything, mock.Anything).Return(wf.PRState{}, temporal.NewNonRetryableApplicationError("request budget", wf.ErrBudget, nil))
 	env.ExecuteWorkflow(PR, burstT())
-	if err := env.GetWorkflowError(); err == nil || !strings.Contains(err.Error(), wf.ErrBudget) {
-		t.Fatalf("want a budget failure after the wait, got %v", err)
+	if err := env.GetWorkflowError(); err == nil || !strings.Contains(err.Error(), wf.ErrPlatformFault) {
+		t.Fatalf("want a platform fault after an hour of refusals, got %v", err)
 	}
 }
 
@@ -141,9 +144,9 @@ func TestReplayedBurstFailsNoWorkflow(t *testing.T) {
 		env := newEnv(t, f)
 		env.OnActivity(wf.ActReadPR, mock.Anything, mock.Anything, mock.Anything).Return(func(context.Context, string, int) (wf.PRState, error) {
 			n := reads.Add(1)
-			if n > 60 && n <= 90 { // the budget is out for a stretch
+			if n > 60 && n <= 70 { // the budget is out for a stretch (a refusal is one read, not five attempts)
 				refused.Add(1)
-				return wf.PRState{}, temporal.NewApplicationError("request budget: ceiling", wf.ErrBudget)
+				return wf.PRState{}, temporal.NewNonRetryableApplicationError("request budget: ceiling", wf.ErrBudget, nil)
 			}
 			if over.Load() {
 				st := green("h1")
@@ -176,4 +179,43 @@ func TestReplayedBurstFailsNoWorkflow(t *testing.T) {
 		t.Fatalf("reads = %d for %d deliveries, want under a quarter", reads.Load(), deliveries)
 	}
 	t.Logf("%d deliveries, %d reads (%d refused and waited out)", deliveries, reads.Load(), refused.Load())
+}
+
+// A refused ReadReview in the fix path waits and reads again instead of failing P with ReviewUnreadable.
+func TestBudgetRefusalOnReadReviewWaitsAndRetries(t *testing.T) {
+	env := newEnv(t, &fakeGH{read: blockedPR})
+	var reads int
+	env.RegisterActivityWithOptions(func(context.Context, string, int, string) (string, error) {
+		reads++
+		if reads == 1 {
+			return "", temporal.NewNonRetryableApplicationError("request budget: ceiling", wf.ErrBudget, nil)
+		}
+		return "rename Foo to Bar", nil
+	}, activity.RegisterOptions{Name: wf.ActReadReview})
+	var brief string
+	env.OnWorkflow(Run, mock.Anything, mock.Anything).Return(func(_ workflow.Context, in RunWFInput) (wf.RunResult, error) {
+		if in.Run.Profile == wf.ProfileFix {
+			brief = in.Run.Brief
+		}
+		return wf.RunResult{Launched: true, OK: true}, nil
+	})
+	env.ExecuteWorkflow(PR, prInput())
+	if err := env.GetWorkflowError(); err != nil {
+		t.Fatalf("workflow: %v", err)
+	}
+	if reads < 2 || !strings.Contains(brief, "rename Foo to Bar") {
+		t.Fatalf("reads = %d, brief = %q", reads, brief)
+	}
+}
+
+// A ReadReview refused for an hour is a platform fault, not ReviewUnreadable.
+func TestBudgetRefusalOnReadReviewForAnHourIsAPlatformFault(t *testing.T) {
+	env := newEnv(t, &fakeGH{read: blockedPR})
+	env.RegisterActivityWithOptions(func(context.Context, string, int, string) (string, error) {
+		return "", temporal.NewNonRetryableApplicationError("request budget", wf.ErrBudget, nil)
+	}, activity.RegisterOptions{Name: wf.ActReadReview})
+	env.ExecuteWorkflow(PR, prInput())
+	if err := env.GetWorkflowError(); err == nil || !strings.Contains(err.Error(), wf.ErrPlatformFault) || strings.Contains(err.Error(), "ReviewUnreadable") {
+		t.Fatalf("want a platform fault, got %v", err)
+	}
 }
