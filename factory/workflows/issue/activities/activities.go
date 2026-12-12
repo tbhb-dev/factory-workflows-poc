@@ -30,9 +30,11 @@ var (
 
 // Activities holds the call counters the tests read.
 type Activities struct {
-	mu     sync.Mutex
-	calls  map[string]int
-	events map[string]int // RecordEvent calls by event kind
+	// RealDecide leaves the name "Decide" to the policy engine, which the worker main registers.
+	RealDecide bool
+	mu         sync.Mutex
+	calls      map[string]int
+	events     map[string]int // RecordEvent calls by event kind
 }
 
 func New() *Activities { return &Activities{calls: map[string]int{}, events: map[string]int{}} }
@@ -61,7 +63,7 @@ func (a *Activities) stub(name string) func(context.Context, any) (any, error) {
 		defer a.mu.Unlock()
 		a.calls[name]++
 		switch name {
-		case "Decide": // slice e replaces this with the engine
+		case "Decide": // tests only: the worker main registers the engine
 			return decision{Outcome: "allow"}, nil
 		case "CheckBody", "CheckReadyGate":
 			return pass{Pass: true}, nil
@@ -79,6 +81,9 @@ func (a *Activities) stub(name string) func(context.Context, any) (any, error) {
 // Register registers the stubs. Names that the build also uses are registered here only.
 func (a *Activities) Register(w worker.Registry) {
 	for _, n := range Names {
+		if n == "Decide" && a.RealDecide {
+			continue
+		}
 		w.RegisterActivityWithOptions(a.stub(n), activity.RegisterOptions{Name: n})
 	}
 }

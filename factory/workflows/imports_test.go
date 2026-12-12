@@ -62,6 +62,9 @@ func allowed(pkg, imp string) bool {
 	if slices.Contains(stdOnly, pkg) {
 		return false
 	}
+	if rel == "policy" { // the embedded policy files
+		return pkg == "internal/policy/engine"
+	}
 	if rel == "internal/policy/engine" {
 		return strings.HasPrefix(pkg, "cmd/")
 	}

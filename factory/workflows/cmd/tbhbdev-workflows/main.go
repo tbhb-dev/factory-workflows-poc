@@ -11,17 +11,28 @@ import (
 	"os"
 	"os/signal"
 
+	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/worker"
 
 	bactivities "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/build/activities"
 	bworkflow "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/build/workflow"
+	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/policy"
+	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/policy/engine"
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/queues"
 	iactivities "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/issue/activities"
 	iworkflow "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/issue/workflow"
 	pactivities "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/pr/activities"
 	pworkflow "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/pr/workflow"
 )
+
+// register adds every workflow and activity to a worker. The engine's Decide replaces the issue stub's.
+func register(w worker.Registry, ia *iactivities.Activities, ba *bactivities.Activities, pa *pactivities.Activities, eng *engine.Engine) {
+	iworkflow.Register(w, ia)
+	bworkflow.Register(w, ba)
+	pworkflow.Register(w, pa)
+	w.RegisterActivityWithOptions(eng.Decide, activity.RegisterOptions{Name: policy.DecideName})
+}
 
 func main() {
 	addr := flag.String("addr", "localhost:7233", "Temporal frontend")
@@ -33,13 +44,16 @@ func main() {
 	}
 	defer c.Close()
 	ia, ba, pa := iactivities.New(), bactivities.New(), pactivities.New()
+	ia.RealDecide = true
+	eng, err := engine.New() // checks every policy against the schema; any error stops the worker
+	if err != nil {
+		log.Fatal(err)
+	}
 	var ws []worker.Worker
 	for _, q := range []string{queues.Workflows, queues.WorkflowsAPI, queues.WorkflowsGitHub, queues.WorkflowsRuns,
 		queues.WorkflowsChecks, queues.WorkflowsPolicy, queues.WorkflowsStart, queues.WorkflowsEvents} {
 		w := worker.New(c, q, worker.Options{})
-		iworkflow.Register(w, ia)
-		bworkflow.Register(w, ba)
-		pworkflow.Register(w, pa)
+		register(w, ia, ba, pa, eng)
 		if err := w.Start(); err != nil {
 			log.Fatal(err)
 		}

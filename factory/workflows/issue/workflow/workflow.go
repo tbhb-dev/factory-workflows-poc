@@ -5,6 +5,7 @@ package workflow
 
 import (
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -61,9 +62,11 @@ func (d *driver) call(ctx workflow.Context, name string, in, out any) error {
 	if q == "" {
 		q = queues.WorkflowsGitHub
 	}
-	ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
-		TaskQueue: q, StartToCloseTimeout: time.Minute, RetryPolicy: &temporal.RetryPolicy{MaximumAttempts: 3},
-	})
+	o := workflow.ActivityOptions{TaskQueue: q, StartToCloseTimeout: time.Minute, RetryPolicy: &temporal.RetryPolicy{MaximumAttempts: 3}}
+	if name == policy.DecideName { // policy/overview.md: 10 s, 2 min, the read retry
+		o.StartToCloseTimeout, o.ScheduleToCloseTimeout = 10*time.Second, 2*time.Minute
+	}
+	ctx = workflow.WithActivityOptions(ctx, o)
 	return workflow.ExecuteActivity(ctx, name, in).Get(ctx, out)
 }
 
@@ -78,11 +81,33 @@ func gates(e machine.Event) []string {
 	return nil
 }
 
+// request builds the gate's policy request. The skeleton has no ReadIssue yet, so the issue type is Feature.
+func (d *driver) request(gate string, e machine.Event) policy.Request {
+	ref := d.ref()
+	res := policy.Ref{Type: "Issue", ID: ref}
+	r := policy.Request{Action: policy.Action(gate), Resource: res,
+		Attrs: map[policy.Ref]map[string]any{res: {"type": "Feature"}}}
+	switch gate {
+	case "SetReady":
+		r.Principal = policy.Ref{Type: "Person", ID: e.Sender}
+		r.Context = policy.SetReadyContext{ReadyGateOK: e.Gate.Pass}
+	default: // StartBuild
+		r.Principal = policy.Ref{Type: "Workflow", ID: "issue"}
+		r.Context = policy.StartBuildContext{BuildReason: "first", ReadyGateOK: e.Gate.Pass}
+	}
+	return r
+}
+
+func (d *driver) ref() string {
+	r := issueRef(d.id)
+	return fmt.Sprintf("%s/%s#%d", r.Owner, r.Repo, r.N)
+}
+
 func (d *driver) apply(ctx workflow.Context, s machine.State, e machine.Event) machine.State {
 	e.Answers = map[string]policy.Decision{}
 	for _, g := range gates(e) {
 		var dec policy.Decision
-		if err := d.call(ctx, policy.DecideName, policy.Request{Action: policy.Action(g)}, &dec); err != nil {
+		if err := d.call(ctx, policy.DecideName, d.request(g, e), &dec); err != nil {
 			dec = policy.Decision{Outcome: policy.Deny}
 		}
 		e.Answers[g] = dec

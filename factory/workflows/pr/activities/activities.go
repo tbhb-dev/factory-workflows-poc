@@ -6,7 +6,6 @@ package activities
 import (
 	"context"
 	"fmt"
-	"slices"
 	"sync"
 
 	"go.temporal.io/sdk/activity"
@@ -16,16 +15,13 @@ import (
 // RenovateBot is the one bot that the starting policy admit-pr-renovate admits.
 const RenovateBot = "tbhb-dev-renovate[bot]"
 
-// OnlyNames are the activities of pr/activities.md that no other entity registers. DecideName is the PR
-// stub's own Decide: the issue's stub already holds the name "Decide" on the worker, and slice e replaces both.
+// OnlyNames are the activities of pr/activities.md that no other entity registers.
 var OnlyNames = []string{"ClassifyEjection", "RequestApproval", "AddLabel", "RemoveLabel", "CommentOnPR",
 	"PostTier0Approval", "PostApproval", "EnqueuePR", "RerunChecks"}
 
-const DecideName = "DecidePR"
-
 // SharedNames are the activities that the issue's or the build's stubs register too. The test env registers them here;
 // the worker main leaves them to the issue's Activities.
-var SharedNames = []string{"ReadPR", "ClosePR", "ReadOwnership", "RecordOwnership", "TransferOwnership", "SignalWithStart", "RecordEvent",
+var SharedNames = []string{"Decide", "ReadPR", "ClosePR", "ReadOwnership", "RecordOwnership", "TransferOwnership", "SignalWithStart", "RecordEvent",
 	"LaunchRun", "AwaitRun", "CheckRunOutput"}
 
 // Classes the tests count. Nothing here leaves the process.
@@ -46,11 +42,13 @@ type Snap struct {
 }
 
 type Activities struct {
-	mu       sync.Mutex
-	calls    map[string]int
-	owners   []string // owner argument of each RecordOwnership call
-	snaps    map[string]Snap
-	BotShare int // test-set share of the policy admit-pr-renovate, in percent
+	// RealDecide leaves the name "Decide" to the policy engine, which a test or the worker main registers.
+	RealDecide bool
+	mu         sync.Mutex
+	calls      map[string]int
+	owners     []string // owner argument of each RecordOwnership call
+	snaps      map[string]Snap
+	BotShare   int // the bot_share that the ReadOwnership stub returns, in percent
 }
 
 func New() *Activities { return &Activities{calls: map[string]int{}, snaps: map[string]Snap{}} }
@@ -76,19 +74,6 @@ func (a *Activities) Sum(lists ...[]string) (n int) {
 
 type decision struct{ Outcome string }
 
-// admitPR is the starting policies pr-opt-out and admit-pr-renovate: allow a Renovate PR whose bucket is under bot_share.
-func (a *Activities) admitPR(in map[string]any) decision {
-	c, _ := in["Context"].(map[string]any)
-	bucket, _ := c["bucket"].(float64)
-	if labels, _ := c["labels"].([]any); slices.Contains(labels, any("skip_workflow")) { // policy pr-opt-out
-		return decision{"deny"}
-	}
-	if c["author"] == RenovateBot && int(bucket) < a.BotShare {
-		return decision{"allow"}
-	}
-	return decision{"deny"}
-}
-
 func (a *Activities) stub(name string) func(context.Context, any) (any, error) {
 	return func(_ context.Context, in any) (any, error) {
 		a.mu.Lock()
@@ -96,15 +81,12 @@ func (a *Activities) stub(name string) func(context.Context, any) (any, error) {
 		a.calls[name]++
 		m, _ := in.(map[string]any)
 		switch name {
-		case DecideName:
-			if m["Action"] == "AdmitPR" {
-				return a.admitPR(m), nil
-			}
-			return decision{"allow"}, nil // every other gate allows
+		case "Decide": // tests only: the real engine runs in the worker main's tests
+			return decision{"allow"}, nil
 		case "ReadPR":
 			return a.snaps[fmt.Sprint(m["Ref"])], nil
 		case "ReadOwnership":
-			return map[string]any{"Owner": ""}, nil
+			return map[string]any{"Owner": "", "BotShare": a.BotShare}, nil
 		case "RecordOwnership":
 			a.owners = append(a.owners, fmt.Sprint(m["Owner"]))
 		}
@@ -114,13 +96,16 @@ func (a *Activities) stub(name string) func(context.Context, any) (any, error) {
 
 func (a *Activities) register(w worker.Registry, names []string) {
 	for _, n := range names {
+		if n == "Decide" && a.RealDecide {
+			continue
+		}
 		w.RegisterActivityWithOptions(a.stub(n), activity.RegisterOptions{Name: n})
 	}
 }
 
 // Register is for the worker main.
 func (a *Activities) Register(w worker.Registry) {
-	a.register(w, append([]string{DecideName}, OnlyNames...))
+	a.register(w, OnlyNames)
 }
 
 // RegisterShared is for tests, where no issue Activities holds the shared names.

@@ -1,21 +1,12 @@
 [
  {
   "name": "renovate_in_bot_share_admitted",
-  "principal": {
-   "Type": "Workflow",
-   "ID": "pr"
-  },
+  "principal": "Workflow:pr",
   "action": "AdmitPR",
-  "resource": {
-   "Type": "PR",
-   "ID": "o/r#1"
-  },
+  "resource": "PR:o/r#1",
   "attrs": [
    {
-    "ref": {
-     "Type": "PR",
-     "ID": "o/r#1"
-    },
+    "ref": "PR:o/r#1",
     "attrs": {
      "author": "tbhb-dev-renovate[bot]",
      "author_kind": "bot",
@@ -43,21 +34,12 @@
  },
  {
   "name": "renovate_outside_bot_share_denied",
-  "principal": {
-   "Type": "Workflow",
-   "ID": "pr"
-  },
+  "principal": "Workflow:pr",
   "action": "AdmitPR",
-  "resource": {
-   "Type": "PR",
-   "ID": "o/r#1"
-  },
+  "resource": "PR:o/r#1",
   "attrs": [
    {
-    "ref": {
-     "Type": "PR",
-     "ID": "o/r#1"
-    },
+    "ref": "PR:o/r#1",
     "attrs": {
      "author": "tbhb-dev-renovate[bot]",
      "author_kind": "bot",
@@ -84,21 +66,12 @@
  },
  {
   "name": "opt_out_label_forbids_admission",
-  "principal": {
-   "Type": "Workflow",
-   "ID": "pr"
-  },
+  "principal": "Workflow:pr",
   "action": "AdmitPR",
-  "resource": {
-   "Type": "PR",
-   "ID": "o/r#1"
-  },
+  "resource": "PR:o/r#1",
   "attrs": [
    {
-    "ref": {
-     "Type": "PR",
-     "ID": "o/r#1"
-    },
+    "ref": "PR:o/r#1",
     "attrs": {
      "author": "tbhb-dev-renovate[bot]",
      "author_kind": "bot",
@@ -128,21 +101,12 @@
  },
  {
   "name": "agent_pr_by_share",
-  "principal": {
-   "Type": "Workflow",
-   "ID": "pr"
-  },
+  "principal": "Workflow:pr",
   "action": "AdmitPR",
-  "resource": {
-   "Type": "PR",
-   "ID": "o/r#1"
-  },
+  "resource": "PR:o/r#1",
   "attrs": [
    {
-    "ref": {
-     "Type": "PR",
-     "ID": "o/r#1"
-    },
+    "ref": "PR:o/r#1",
     "attrs": {
      "author": "a",
      "author_kind": "agent",
@@ -170,21 +134,12 @@
  },
  {
   "name": "renovate_lockfile_gets_tier_0",
-  "principal": {
-   "Type": "Workflow",
-   "ID": "pr"
-  },
+  "principal": "Workflow:pr",
   "action": "ReviewPR",
-  "resource": {
-   "Type": "PR",
-   "ID": "o/r#1"
-  },
+  "resource": "PR:o/r#1",
   "attrs": [
    {
-    "ref": {
-     "Type": "PR",
-     "ID": "o/r#1"
-    },
+    "ref": "PR:o/r#1",
     "attrs": {
      "author": "tbhb-dev-renovate[bot]",
      "author_kind": "bot",
@@ -211,21 +166,12 @@
  },
  {
   "name": "renovate_lockfile_and_other_gets_tier_1",
-  "principal": {
-   "Type": "Workflow",
-   "ID": "pr"
-  },
+  "principal": "Workflow:pr",
   "action": "ReviewPR",
-  "resource": {
-   "Type": "PR",
-   "ID": "o/r#1"
-  },
+  "resource": "PR:o/r#1",
   "attrs": [
    {
-    "ref": {
-     "Type": "PR",
-     "ID": "o/r#1"
-    },
+    "ref": "PR:o/r#1",
     "attrs": {
      "author": "tbhb-dev-renovate[bot]",
      "author_kind": "bot",
@@ -252,21 +198,12 @@
  },
  {
   "name": "agent_pr_gets_tier_1",
-  "principal": {
-   "Type": "Workflow",
-   "ID": "pr"
-  },
+  "principal": "Workflow:pr",
   "action": "ReviewPR",
-  "resource": {
-   "Type": "PR",
-   "ID": "o/r#1"
-  },
+  "resource": "PR:o/r#1",
   "attrs": [
    {
-    "ref": {
-     "Type": "PR",
-     "ID": "o/r#1"
-    },
+    "ref": "PR:o/r#1",
     "attrs": {
      "author": "a",
      "author_kind": "agent",
@@ -292,21 +229,12 @@
  },
  {
   "name": "renovate_no_files_gets_tier_1",
-  "principal": {
-   "Type": "Workflow",
-   "ID": "pr"
-  },
+  "principal": "Workflow:pr",
   "action": "ReviewPR",
-  "resource": {
-   "Type": "PR",
-   "ID": "o/r#1"
-  },
+  "resource": "PR:o/r#1",
   "attrs": [
    {
-    "ref": {
-     "Type": "PR",
-     "ID": "o/r#1"
-    },
+    "ref": "PR:o/r#1",
     "attrs": {
      "author": "tbhb-dev-renovate[bot]",
      "author_kind": "bot",
@@ -330,21 +258,12 @@
  },
  {
   "name": "tier_0_merges_a_lockfile_pr",
-  "principal": {
-   "Type": "Workflow",
-   "ID": "pr"
-  },
+  "principal": "Workflow:pr",
   "action": "MergePR",
-  "resource": {
-   "Type": "PR",
-   "ID": "o/r#1"
-  },
+  "resource": "PR:o/r#1",
   "attrs": [
    {
-    "ref": {
-     "Type": "PR",
-     "ID": "o/r#1"
-    },
+    "ref": "PR:o/r#1",
     "attrs": {
      "author": "tbhb-dev-renovate[bot]",
      "author_kind": "bot",
@@ -375,21 +294,12 @@
  },
  {
   "name": "tier_0_never_protected_policy_path",
-  "principal": {
-   "Type": "Workflow",
-   "ID": "pr"
-  },
+  "principal": "Workflow:pr",
   "action": "MergePR",
-  "resource": {
-   "Type": "PR",
-   "ID": "o/r#1"
-  },
+  "resource": "PR:o/r#1",
   "attrs": [
    {
-    "ref": {
-     "Type": "PR",
-     "ID": "o/r#1"
-    },
+    "ref": "PR:o/r#1",
     "attrs": {
      "author": "tbhb-dev-renovate[bot]",
      "author_kind": "bot",
@@ -421,21 +331,12 @@
  },
  {
   "name": "widening_merge_asks_operator",
-  "principal": {
-   "Type": "Workflow",
-   "ID": "pr"
-  },
+  "principal": "Workflow:pr",
   "action": "MergePR",
-  "resource": {
-   "Type": "PR",
-   "ID": "o/r#1"
-  },
+  "resource": "PR:o/r#1",
   "attrs": [
    {
-    "ref": {
-     "Type": "PR",
-     "ID": "o/r#1"
-    },
+    "ref": "PR:o/r#1",
     "attrs": {
      "author": "a",
      "author_kind": "agent",
@@ -462,21 +363,12 @@
  },
  {
   "name": "widening_merge_allowed_with_operator",
-  "principal": {
-   "Type": "Workflow",
-   "ID": "pr"
-  },
+  "principal": "Workflow:pr",
   "action": "MergePR",
-  "resource": {
-   "Type": "PR",
-   "ID": "o/r#1"
-  },
+  "resource": "PR:o/r#1",
   "attrs": [
    {
-    "ref": {
-     "Type": "PR",
-     "ID": "o/r#1"
-    },
+    "ref": "PR:o/r#1",
     "attrs": {
      "author": "a",
      "author_kind": "agent",
@@ -506,21 +398,12 @@
  },
  {
   "name": "merge_moved_head_denied",
-  "principal": {
-   "Type": "Workflow",
-   "ID": "pr"
-  },
+  "principal": "Workflow:pr",
   "action": "MergePR",
-  "resource": {
-   "Type": "PR",
-   "ID": "o/r#1"
-  },
+  "resource": "PR:o/r#1",
   "attrs": [
    {
-    "ref": {
-     "Type": "PR",
-     "ID": "o/r#1"
-    },
+    "ref": "PR:o/r#1",
     "attrs": {
      "author": "a",
      "author_kind": "agent",
@@ -547,21 +430,12 @@
  },
  {
   "name": "operator_can_hold",
-  "principal": {
-   "Type": "Person",
-   "ID": "tbhb"
-  },
+  "principal": "Person:tbhb",
   "action": "HoldWork",
-  "resource": {
-   "Type": "PR",
-   "ID": "o/r#1"
-  },
+  "resource": "PR:o/r#1",
   "attrs": [
    {
-    "ref": {
-     "Type": "PR",
-     "ID": "o/r#1"
-    },
+    "ref": "PR:o/r#1",
     "attrs": {
      "author": "a",
      "author_kind": "agent",
@@ -574,21 +448,12 @@
  },
  {
   "name": "other_person_cannot_hold",
-  "principal": {
-   "Type": "Person",
-   "ID": "ann"
-  },
+  "principal": "Person:ann",
   "action": "HoldWork",
-  "resource": {
-   "Type": "PR",
-   "ID": "o/r#1"
-  },
+  "resource": "PR:o/r#1",
   "attrs": [
    {
-    "ref": {
-     "Type": "PR",
-     "ID": "o/r#1"
-    },
+    "ref": "PR:o/r#1",
     "attrs": {
      "author": "a",
      "author_kind": "agent",
@@ -601,21 +466,12 @@
  },
  {
   "name": "initiative_close_asks_operator",
-  "principal": {
-   "Type": "Workflow",
-   "ID": "issue"
-  },
+  "principal": "Workflow:issue",
   "action": "CloseIssue",
-  "resource": {
-   "Type": "Issue",
-   "ID": "o/r#2"
-  },
+  "resource": "Issue:o/r#2",
   "attrs": [
    {
-    "ref": {
-     "Type": "Issue",
-     "ID": "o/r#2"
-    },
+    "ref": "Issue:o/r#2",
     "attrs": {
      "type": "Initiative"
     }
@@ -630,21 +486,12 @@
  },
  {
   "name": "initiative_close_with_operator",
-  "principal": {
-   "Type": "Workflow",
-   "ID": "issue"
-  },
+  "principal": "Workflow:issue",
   "action": "CloseIssue",
-  "resource": {
-   "Type": "Issue",
-   "ID": "o/r#2"
-  },
+  "resource": "Issue:o/r#2",
   "attrs": [
    {
-    "ref": {
-     "Type": "Issue",
-     "ID": "o/r#2"
-    },
+    "ref": "Issue:o/r#2",
     "attrs": {
      "type": "Initiative"
     }
@@ -662,21 +509,12 @@
  },
  {
   "name": "fault_owned_reports_owner",
-  "principal": {
-   "Type": "Workflow",
-   "ID": "pr"
-  },
+  "principal": "Workflow:pr",
   "action": "HandleFault",
-  "resource": {
-   "Type": "PR",
-   "ID": "o/r#1"
-  },
+  "resource": "PR:o/r#1",
   "attrs": [
    {
-    "ref": {
-     "Type": "PR",
-     "ID": "o/r#1"
-    },
+    "ref": "PR:o/r#1",
     "attrs": {
      "author": "a",
      "author_kind": "agent",
@@ -693,21 +531,12 @@
  },
  {
   "name": "fault_standalone_raises_incident",
-  "principal": {
-   "Type": "Workflow",
-   "ID": "pr"
-  },
+  "principal": "Workflow:pr",
   "action": "HandleFault",
-  "resource": {
-   "Type": "PR",
-   "ID": "o/r#1"
-  },
+  "resource": "PR:o/r#1",
   "attrs": [
    {
-    "ref": {
-     "Type": "PR",
-     "ID": "o/r#1"
-    },
+    "ref": "PR:o/r#1",
     "attrs": {
      "author": "a",
      "author_kind": "agent",
@@ -724,21 +553,12 @@
  },
  {
   "name": "bot_ejected_fix_denied",
-  "principal": {
-   "Type": "Workflow",
-   "ID": "pr"
-  },
+  "principal": "Workflow:pr",
   "action": "FixPR",
-  "resource": {
-   "Type": "PR",
-   "ID": "o/r#1"
-  },
+  "resource": "PR:o/r#1",
   "attrs": [
    {
-    "ref": {
-     "Type": "PR",
-     "ID": "o/r#1"
-    },
+    "ref": "PR:o/r#1",
     "attrs": {
      "author": "tbhb-dev-renovate[bot]",
      "author_kind": "bot",
@@ -761,21 +581,12 @@
  },
  {
   "name": "bot_base_fix_allowed",
-  "principal": {
-   "Type": "Workflow",
-   "ID": "pr"
-  },
+  "principal": "Workflow:pr",
   "action": "FixPR",
-  "resource": {
-   "Type": "PR",
-   "ID": "o/r#1"
-  },
+  "resource": "PR:o/r#1",
   "attrs": [
    {
-    "ref": {
-     "Type": "PR",
-     "ID": "o/r#1"
-    },
+    "ref": "PR:o/r#1",
     "attrs": {
      "author": "tbhb-dev-renovate[bot]",
      "author_kind": "bot",
@@ -798,21 +609,12 @@
  },
  {
   "name": "attach_respects_opt_out",
-  "principal": {
-   "Type": "Workflow",
-   "ID": "issue"
-  },
+  "principal": "Workflow:issue",
   "action": "StartBuild",
-  "resource": {
-   "Type": "Issue",
-   "ID": "o/r#2"
-  },
+  "resource": "Issue:o/r#2",
   "attrs": [
    {
-    "ref": {
-     "Type": "Issue",
-     "ID": "o/r#2"
-    },
+    "ref": "Issue:o/r#2",
     "attrs": {
      "type": "Feature"
     }
@@ -829,21 +631,12 @@
  },
  {
   "name": "attach_without_opt_out",
-  "principal": {
-   "Type": "Workflow",
-   "ID": "issue"
-  },
+  "principal": "Workflow:issue",
   "action": "StartBuild",
-  "resource": {
-   "Type": "Issue",
-   "ID": "o/r#2"
-  },
+  "resource": "Issue:o/r#2",
   "attrs": [
    {
-    "ref": {
-     "Type": "Issue",
-     "ID": "o/r#2"
-    },
+    "ref": "Issue:o/r#2",
     "attrs": {
      "type": "Feature"
     }

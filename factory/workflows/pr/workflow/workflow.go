@@ -40,7 +40,7 @@ type driver struct {
 }
 
 var queueOf = map[string]string{
-	"RecordEvent": queues.WorkflowsEvents, activities.DecideName: queues.WorkflowsPolicy, "ReadOwnership": queues.WorkflowsAPI,
+	"RecordEvent": queues.WorkflowsEvents, policy.DecideName: queues.WorkflowsPolicy, "ReadOwnership": queues.WorkflowsAPI,
 	"RecordOwnership": queues.WorkflowsAPI, "TransferOwnership": queues.WorkflowsAPI, "SignalWithStart": queues.WorkflowsStart,
 }
 
@@ -49,9 +49,11 @@ func (d *driver) call(ctx workflow.Context, name string, in, out any) error {
 	if q == "" {
 		q = queues.WorkflowsGitHub
 	}
-	ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
-		TaskQueue: q, StartToCloseTimeout: time.Minute, RetryPolicy: &temporal.RetryPolicy{MaximumAttempts: 3},
-	})
+	o := workflow.ActivityOptions{TaskQueue: q, StartToCloseTimeout: time.Minute, RetryPolicy: &temporal.RetryPolicy{MaximumAttempts: 3}}
+	if name == policy.DecideName { // policy/overview.md: 10 s, 2 min, the read retry
+		o.StartToCloseTimeout, o.ScheduleToCloseTimeout = 10*time.Second, 2*time.Minute
+	}
+	ctx = workflow.WithActivityOptions(ctx, o)
 	return workflow.ExecuteActivity(ctx, name, in).Get(ctx, out)
 }
 
@@ -71,9 +73,10 @@ func (d *driver) event(ctx workflow.Context, g Signal) machine.Event {
 // gates are the decisions a candidate row names (machine rule 8 of the issue workflow, the same pattern).
 func (d *driver) gates(ctx workflow.Context, s machine.State, e *machine.Event) {
 	e.Answers = map[string]policy.Decision{}
-	ask := func(action string, c map[string]any) {
+	ask := func(req policy.Request) {
+		action := string(req.Action)
 		var dec policy.Decision
-		if err := d.call(ctx, activities.DecideName, policy.Request{Action: policy.Action(action), Context: c}, &dec); err != nil {
+		if err := d.call(ctx, policy.DecideName, req, &dec); err != nil {
 			dec = policy.Decision{Outcome: policy.Deny}
 		}
 		e.Answers[action] = dec
@@ -83,16 +86,31 @@ func (d *driver) gates(ctx workflow.Context, s machine.State, e *machine.Event) 
 		t = e.Trigger
 	}
 	if s.Stage == machine.Start && !d.skeleton { // rule 1: a skeleton skips admission and the record
-		var rec struct{ Owner string }
+		var rec struct {
+			Owner           string
+			Share, BotShare int64
+		}
 		if err := d.call(ctx, "ReadOwnership", map[string]any{"Ref": d.refStr()}, &rec); err == nil {
 			e.Record = rec.Owner
 		}
 		if e.Record == "" {
-			ask("AdmitPR", map[string]any{"author": t.Snapshot.Author, "bucket": ownership.Bucket(d.refStr()), "labels": t.Snapshot.Labels})
+			kind := "person"
+			if strings.HasSuffix(t.Snapshot.Author, "[bot]") {
+				kind = "bot"
+			}
+			res := policy.Ref{Type: "PR", ID: d.refStr()}
+			ask(policy.Request{Principal: policy.Ref{Type: "Workflow", ID: "pr"}, Action: policy.AdmitPR, Resource: res,
+				Attrs: map[policy.Ref]map[string]any{res: {"author": t.Snapshot.Author, "author_kind": kind, "maker_family": "unknown"}},
+				Context: policy.AdmitPRContext{
+					Canary: policy.Canary{Bucket: int64(ownership.Bucket(d.refStr())), Share: rec.Share, BotShare: rec.BotShare},
+					PR:     policy.PRFacts{Head: t.Snapshot.Head, CI: "pending", Labels: t.Snapshot.Labels}}})
 		}
 	}
 	if t.Action == "labeled" && t.Label == machine.SkipLabel {
-		ask("HandBack", map[string]any{"trigger": "opt_out_label"})
+		res := policy.Ref{Type: "PR", ID: d.refStr()}
+		ask(policy.Request{Principal: policy.Ref{Type: "Person", ID: t.Sender}, Action: policy.HandBack, Resource: res,
+			Attrs:   map[policy.Ref]map[string]any{res: {"author": t.Snapshot.Author, "author_kind": "person", "maker_family": "unknown"}},
+			Context: policy.HandBackContext{Trigger: "opt_out_label"}})
 	}
 }
 
