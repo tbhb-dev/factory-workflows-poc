@@ -11,11 +11,11 @@ cd "$S"  # the mise shims (temporal, nats-server) resolve their version from $S/
 case "${1:-}" in
 up)
   if ! [ -s "$S/run/nats.pid" ] || ! kill -0 "$(cat "$S/run/nats.pid")" 2>/dev/null; then
-    nohup nats-server -js -sd "$S/nats" -a 127.0.0.1 -p 4222 >>"$S/logs/nats.log" 2>&1 &
+    nohup nats-server -js -sd "$S/nats" -a 127.0.0.1 -p "${SPIKE_NATS_PORT:-4222}" >>"$S/logs/nats.log" 2>&1 &
     echo $! >"$S/run/nats.pid"
   fi
   if ! [ -s "$S/run/temporal.pid" ] || ! kill -0 "$(cat "$S/run/temporal.pid")" 2>/dev/null; then
-    nohup temporal server start-dev --db-filename "$S/temporal/temporal.db" --ip 127.0.0.1 --port 7233 --ui-port 8233 \
+    nohup temporal server start-dev --db-filename "$S/temporal/temporal.db" --ip 127.0.0.1 --port "${SPIKE_TEMPORAL_PORT:-7233}" --ui-port "${SPIKE_TEMPORAL_UI_PORT:-8233}" \
       --log-level warn >>"$S/logs/temporal.log" 2>&1 &
     echo $! >"$S/run/temporal.pid"
   fi
