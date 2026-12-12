@@ -48,9 +48,16 @@ func register(w worker.Registry, ia *iactivities.Activities, ba *bactivities.Act
 // stepAside has the stubs leave the names that the real activities register: a real worker panics on a duplicate.
 // The PR's Share and BotShare are 100 because the ownership stub is all a live run has of the canary's decision;
 // the PRs the build opens are authored by the spike App's bot.
+func registerReal(w worker.Registry, real *bactivities.Real, preal *pactivities.Real, pa *pactivities.Activities) {
+	real.Register(w)
+	preal.Register(w)
+	pa.RegisterOnly(w, "ReadOwnership")
+	w.RegisterActivityWithOptions(signals.SignalWithStart, activity.RegisterOptions{Name: "SignalWithStart"})
+}
+
 func stepAside(ia *iactivities.Activities, ba *bactivities.Activities, pa *pactivities.Activities) {
 	ia.Skip = append(ia.Skip, bactivities.RealNames...)
-	ia.Skip = append(ia.Skip, "SignalWithStart")
+	ia.Skip = append(ia.Skip, "SignalWithStart", "ReadOwnership") // ReadOwnership: the PR's stub answers with the share
 	ba.Skip = append(ba.Skip, bactivities.RealNames...)
 	pa.Skip = append(pa.Skip, pactivities.RealNames...)
 	pa.Share, pa.BotShare = 100, 100
@@ -117,9 +124,7 @@ func main() {
 		w := worker.New(c, q, workerOptions(*deployment, build))
 		register(w, ia, ba, pa, eng)
 		if real != nil {
-			real.Register(w)
-			preal.Register(w)
-			w.RegisterActivityWithOptions(signals.SignalWithStart, activity.RegisterOptions{Name: "SignalWithStart"})
+			registerReal(w, real, preal, pa)
 		}
 		if gh != nil {
 			w.RegisterActivityWithOptions(gh.ReadIssue, activity.RegisterOptions{Name: github.ReadIssueName})

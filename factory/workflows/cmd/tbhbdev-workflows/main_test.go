@@ -21,7 +21,6 @@ import (
 	bactivities "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/build/activities"
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/ownership"
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/policy/engine"
-	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/signals"
 	iactivities "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/issue/activities"
 	pactivities "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/pr/activities"
 	pworkflow "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/pr/workflow"
@@ -186,12 +185,14 @@ func TestRealActivitiesRegisterEachNameOnce(t *testing.T) {
 	}
 	reg := &onceRegistry{Registry: env, t: t, seen: map[string]bool{}}
 	register(reg, ia, ba, pa, eng)
-	(&bactivities.Real{}).Register(reg)
-	(&pactivities.Real{}).Register(reg)
-	reg.RegisterActivityWithOptions(signals.SignalWithStart, activity.RegisterOptions{Name: "SignalWithStart"})
-	for _, name := range append(bactivities.RealNames, pactivities.RealNames...) {
+	registerReal(reg, &bactivities.Real{}, &pactivities.Real{}, pa)
+	for _, name := range append(append(bactivities.RealNames, pactivities.RealNames...), "ReadOwnership", "SignalWithStart") {
 		if !reg.seen[name] {
 			t.Errorf("%s was not registered", name)
 		}
+	}
+	// The PR's stub answers ReadOwnership (the issue's would say {"ok":true}, which admits nothing), with this share.
+	if pa.Share != 100 || pa.BotShare != 100 || !slices.Contains(ia.Skip, "ReadOwnership") {
+		t.Errorf("share %d, bot share %d, issue skips %v", pa.Share, pa.BotShare, ia.Skip)
 	}
 }

@@ -113,5 +113,9 @@ func (a *Activities) Register(w worker.Registry) {
 	a.register(w, OnlyNames)
 }
 
+// RegisterOnly registers the stubs of just these names, for a shared name that the worker main takes from the PR's
+// stubs instead of the issue's.
+func (a *Activities) RegisterOnly(w worker.Registry, names ...string) { a.register(w, names) }
+
 // RegisterShared is for tests, where no issue Activities holds the shared names.
 func (a *Activities) RegisterShared(w worker.Registry) { a.register(w, SharedNames) }
