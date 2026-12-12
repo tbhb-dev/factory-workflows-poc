@@ -21,6 +21,7 @@ import (
 	bactivities "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/build/activities"
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/ownership"
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/policy/engine"
+	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/signals"
 	iactivities "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/issue/activities"
 	pactivities "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/pr/activities"
 	pworkflow "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/pr/workflow"
@@ -160,5 +161,29 @@ func TestGitHubClientLoadsKeyFromConnect(t *testing.T) {
 	t.Setenv("SPIKE_GITHUB_INSTALLATION_ID", "7")
 	if githubClient() == nil {
 		t.Fatal("no client: ReadPR would stay a stub")
+	}
+}
+
+// With the real activities on, every name still registers once: the stubs step aside, as main wires them.
+func TestRealActivitiesRegisterEachNameOnce(t *testing.T) {
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+	ia, ba, pa := iactivities.New(), bactivities.New(), pactivities.New()
+	ia.RealDecide, pa.RealDecide = true, true
+	ia.Skip, ba.Skip = []string{"ReadIssue"}, []string{"ReadPR"} // main's real reads, registered after
+	stepAside(ia, ba, pa)
+	eng, err := engine.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := &onceRegistry{Registry: env, t: t, seen: map[string]bool{}}
+	register(reg, ia, ba, pa, eng)
+	(&bactivities.Real{}).Register(reg)
+	(&pactivities.Real{}).Register(reg)
+	reg.RegisterActivityWithOptions(signals.SignalWithStart, activity.RegisterOptions{Name: "SignalWithStart"})
+	for _, name := range append(bactivities.RealNames, pactivities.RealNames...) {
+		if !reg.seen[name] {
+			t.Errorf("%s was not registered", name)
+		}
 	}
 }

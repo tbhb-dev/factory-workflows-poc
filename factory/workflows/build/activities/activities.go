@@ -14,7 +14,7 @@ import (
 
 // Names lists the activities that only the build uses, as build/activities.md gives them. The shared ones
 // (LaunchRun, AwaitRun, CheckRunOutput, SignalWithStart, Decide, RecordEvent) register once with the issue's stubs.
-var Names = []string{"ListBuildPRs", "ReadPR", "UpdateBranchFromMain", "MarkPRReady", "ClosePR", "PostSizeOverride"}
+var Names = []string{"ListBuildPRs", "ReadPR", "UpdateBranchFromMain", "MarkPRReady", "ClosePR", "PostSizeOverride", "OpenPR"}
 
 // Activities holds the call counters the tests read. Each stub returns success.
 type Activities struct {
