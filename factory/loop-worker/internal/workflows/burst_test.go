@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/mock"
+	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/temporal"
+	"go.temporal.io/sdk/workflow"
 
 	"github.com/tbhb-dev/pr-workflow-spike/factory/loop-worker/internal/wf"
 )
@@ -177,4 +179,43 @@ func TestReplayedBurstFailsNoWorkflow(t *testing.T) {
 		t.Fatalf("reads = %d for %d deliveries, want under a quarter", reads.Load(), deliveries)
 	}
 	t.Logf("%d deliveries, %d reads (%d refused and waited out)", deliveries, reads.Load(), refused.Load())
+}
+
+// A refused ReadReview in the fix path waits and reads again instead of failing P with ReviewUnreadable.
+func TestBudgetRefusalOnReadReviewWaitsAndRetries(t *testing.T) {
+	env := newEnv(t, &fakeGH{read: blockedPR})
+	var reads int
+	env.RegisterActivityWithOptions(func(context.Context, string, int, string) (string, error) {
+		reads++
+		if reads == 1 {
+			return "", temporal.NewNonRetryableApplicationError("request budget: ceiling", wf.ErrBudget, nil)
+		}
+		return "rename Foo to Bar", nil
+	}, activity.RegisterOptions{Name: wf.ActReadReview})
+	var brief string
+	env.OnWorkflow(Run, mock.Anything, mock.Anything).Return(func(_ workflow.Context, in RunWFInput) (wf.RunResult, error) {
+		if in.Run.Profile == wf.ProfileFix {
+			brief = in.Run.Brief
+		}
+		return wf.RunResult{Launched: true, OK: true}, nil
+	})
+	env.ExecuteWorkflow(PR, prInput())
+	if err := env.GetWorkflowError(); err != nil {
+		t.Fatalf("workflow: %v", err)
+	}
+	if reads < 2 || !strings.Contains(brief, "rename Foo to Bar") {
+		t.Fatalf("reads = %d, brief = %q", reads, brief)
+	}
+}
+
+// A ReadReview refused for an hour is a platform fault, not ReviewUnreadable.
+func TestBudgetRefusalOnReadReviewForAnHourIsAPlatformFault(t *testing.T) {
+	env := newEnv(t, &fakeGH{read: blockedPR})
+	env.RegisterActivityWithOptions(func(context.Context, string, int, string) (string, error) {
+		return "", temporal.NewNonRetryableApplicationError("request budget", wf.ErrBudget, nil)
+	}, activity.RegisterOptions{Name: wf.ActReadReview})
+	env.ExecuteWorkflow(PR, prInput())
+	if err := env.GetWorkflowError(); err == nil || !strings.Contains(err.Error(), wf.ErrPlatformFault) || strings.Contains(err.Error(), "ReviewUnreadable") {
+		t.Fatalf("want a platform fault, got %v", err)
+	}
 }
