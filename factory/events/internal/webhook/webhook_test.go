@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tbhb-dev/pr-workflow-spike/factory/webhooks/internal/events"
+	"github.com/tbhb-dev/pr-workflow-spike/factory/events/internal/events"
 )
 
 // A merge group's workflow run carries no pull request: the queue ref names it.

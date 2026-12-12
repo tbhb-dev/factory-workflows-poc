@@ -20,8 +20,8 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/tbhb-dev/pr-workflow-spike/factory/webhooks/internal/events"
-	"github.com/tbhb-dev/pr-workflow-spike/factory/webhooks/internal/telemetry"
+	"github.com/tbhb-dev/pr-workflow-spike/factory/events/internal/events"
+	"github.com/tbhb-dev/pr-workflow-spike/factory/events/internal/telemetry"
 )
 
 // Publisher is what the receiver needs from the bus.

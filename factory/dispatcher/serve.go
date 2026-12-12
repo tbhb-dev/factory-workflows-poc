@@ -15,7 +15,7 @@ import (
 	"github.com/nats-io/nats.go"
 )
 
-// The wire format is the webhook edge's (factory/webhooks/internal/events): the raw payload on
+// The wire format is the webhook edge's (factory/events/internal/events): the raw payload on
 // github.webhook.<event>, with the delivery ID and event name in headers.
 const (
 	streamName     = "GITHUB"

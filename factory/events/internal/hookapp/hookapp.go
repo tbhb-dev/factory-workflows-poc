@@ -103,7 +103,7 @@ func (c *Client) call(ctx context.Context, method, path string) (int, []byte, er
 	req.Header.Set("Authorization", "Bearer "+jwt)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	req.Header.Set("User-Agent", "tbhb-webhooks")
+	req.Header.Set("User-Agent", "tbhbdev-events")
 	resp, err := httpc.Do(req)
 	if err != nil {
 		return 0, nil, fmt.Errorf("%s %s: request failed", method, path) // the cause can name the URL, never the headers; keep neither

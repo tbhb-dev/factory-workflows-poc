@@ -1,4 +1,4 @@
-module github.com/tbhb-dev/pr-workflow-spike/factory/webhooks
+module github.com/tbhb-dev/pr-workflow-spike/factory/events
 
 go 1.27.3
 

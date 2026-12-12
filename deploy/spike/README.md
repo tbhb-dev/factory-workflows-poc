@@ -78,7 +78,7 @@ applied keys and ignores repeats, so a review delivered by signal, redelivered, 
 
 ## Build ids and deploy (native stack)
 
-The native stack runs the new design: the webhook edge (`factory/webhooks`: verify the signature, dedupe, publish to the
+The native stack runs the new design: the webhook edge (`factory/events`: verify the signature, dedupe, publish to the
 NATS `GITHUB` stream), the dispatcher (`dispatcher serve`: durable consumer `dispatcher`, routes by `routes.yaml`) and the
 `tbhbdev-workflows` worker. Nothing in it starts loop-worker. The compose file, the Dockerfile and `tests/` above still
 describe the old loop-worker stack and have not been converted.

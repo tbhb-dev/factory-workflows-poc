@@ -7,7 +7,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/tbhb-dev/pr-workflow-spike/factory/webhooks/internal/hookapp"
+	"github.com/tbhb-dev/pr-workflow-spike/factory/events/internal/hookapp"
 )
 
 type fakeGH struct {

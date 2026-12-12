@@ -107,7 +107,7 @@ func Parse(args []string) (*Config, error) {
 	fs.StringVar(&c.Instance, "instance", env("SPIKE_INSTANCE", "edge"), "this instance's name")
 	fs.StringVar(&c.Host, "host", env("SPIKE_HOST", "spikehost-a"), "stand-in host name")
 	fs.StringVar(&c.Class, "class", env("SPIKE_CLASS", "default"), "host class")
-	fs.BoolVar(&c.NATS, "nats", false, "run the NATS consumer (the webhook receiver is factory/webhooks)")
+	fs.BoolVar(&c.NATS, "nats", false, "run the NATS consumer (the webhook receiver is factory/events)")
 	fs.BoolVar(&c.Worker, "worker", false, "run the Temporal worker")
 	fs.BoolVar(&c.UI, "ui", false, "run the read-only web UI")
 	fs.StringVar(&c.UIAddr, "ui-addr", env("SPIKE_UI_ADDR", "127.0.0.1:8090"), "UI listen address (loopback only)")

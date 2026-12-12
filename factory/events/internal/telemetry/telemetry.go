@@ -40,7 +40,7 @@ func Init(ctx context.Context, instance, build string) (shutdown func(context.Co
 		return shutdown, nil
 	}
 	res, err := resource.New(ctx, resource.WithAttributes(
-		attribute.String("service.name", "webhooks"),
+		attribute.String("service.name", "tbhbdev-events"),
 		attribute.String("service.instance.id", instance),
 		attribute.String("spike.build", build)))
 	if err != nil {
@@ -78,7 +78,7 @@ func localEndpoint(ep string) bool {
 }
 
 // Tracer is the service's own tracer.
-func Tracer() trace.Tracer { return otel.Tracer("webhooks") }
+func Tracer() trace.Tracer { return otel.Tracer("tbhbdev-events") }
 
 var counters sync.Map
 
@@ -86,7 +86,7 @@ var counters sync.Map
 func Count(ctx context.Context, name string, kv ...string) {
 	c, ok := counters.Load(name)
 	if !ok {
-		nc, err := otel.Meter("webhooks").Int64Counter(name)
+		nc, err := otel.Meter("tbhbdev-events").Int64Counter(name)
 		if err != nil {
 			return
 		}

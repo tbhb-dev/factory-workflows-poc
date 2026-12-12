@@ -19,11 +19,11 @@ sha=$(git -C "$src" rev-parse FETCH_HEAD); id=b-${sha:0:12}
 git -C "$src" checkout -q --detach "$sha"
 log "building $id from $ref"
 mkdir -p "$B/$id"
-(cd "$src/factory/webhooks" && go build -o "$B/$id/webhooks" .)
+(cd "$src/factory/events" && go build -o "$B/$id/tbhbdev-events" ./cmd/tbhbdev-events)
 (cd "$src/factory/dispatcher" && go build -o "$B/$id/dispatcher" .)
 (cd "$src/factory/workflows" && go build -o "$B/$id/tbhbdev-workflows" ./cmd/tbhbdev-workflows)
 (cd "$src/factory/spike-cli" && go build -o "$B/$id/spike" .)
 
 cutover "$id"
 mkdir -p "$S/bin"
-for n in webhooks dispatcher tbhbdev-workflows spike; do ln -sfn "$B/$id/$n" "$S/bin/$n.current"; done
+for n in tbhbdev-events dispatcher tbhbdev-workflows spike; do ln -sfn "$B/$id/$n" "$S/bin/$n.current"; done

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tony Burns
 
-// Command webhooks is the webhook edge: it verifies GitHub's HMAC signature, dedupes redeliveries by delivery ID
+// Command tbhbdev-events is the webhook edge: it verifies GitHub's HMAC signature, dedupes redeliveries by delivery ID
 // and publishes each delivery to NATS JetStream, where the dispatcher consumes it. It also redelivers the App's
 // failed deliveries on a schedule, since GitHub never retries them.
 package main
@@ -18,12 +18,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/tbhb-dev/pr-workflow-spike/factory/webhooks/internal/connect"
-	"github.com/tbhb-dev/pr-workflow-spike/factory/webhooks/internal/events"
-	"github.com/tbhb-dev/pr-workflow-spike/factory/webhooks/internal/hookapp"
-	"github.com/tbhb-dev/pr-workflow-spike/factory/webhooks/internal/redeliver"
-	"github.com/tbhb-dev/pr-workflow-spike/factory/webhooks/internal/telemetry"
-	"github.com/tbhb-dev/pr-workflow-spike/factory/webhooks/internal/webhook"
+	"github.com/tbhb-dev/pr-workflow-spike/factory/events/internal/connect"
+	"github.com/tbhb-dev/pr-workflow-spike/factory/events/internal/events"
+	"github.com/tbhb-dev/pr-workflow-spike/factory/events/internal/hookapp"
+	"github.com/tbhb-dev/pr-workflow-spike/factory/events/internal/redeliver"
+	"github.com/tbhb-dev/pr-workflow-spike/factory/events/internal/telemetry"
+	"github.com/tbhb-dev/pr-workflow-spike/factory/events/internal/webhook"
 )
 
 func env(name, def string) string {
@@ -37,13 +37,13 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := run(ctx, os.Args[1:]); err != nil {
-		fmt.Fprintln(os.Stderr, "webhooks:", err)
+		fmt.Fprintln(os.Stderr, "tbhbdev-events:", err)
 		os.Exit(1)
 	}
 }
 
 func run(ctx context.Context, args []string) error {
-	fs := flag.NewFlagSet("webhooks", flag.ContinueOnError)
+	fs := flag.NewFlagSet("tbhbdev-events", flag.ContinueOnError)
 	addr := fs.String("addr", env("SPIKE_WEBHOOK_ADDR", "127.0.0.1:8080"), "listen address")
 	repo := fs.String("repo", os.Getenv("SPIKE_REPO"), "owner/name; deliveries for other repositories are accepted and dropped")
 	secretFile := fs.String("secret-file", os.Getenv("SPIKE_WEBHOOK_SECRET_FILE"), "file holding the webhook secret")

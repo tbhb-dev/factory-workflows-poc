@@ -3,7 +3,7 @@
 
 // Command loop-worker is the one service of the spike. `serve` turns on any of four roles: the JetStream
 // consumer, the Temporal worker, the read-only UI and the agent API. The webhook receiver moved to
-// factory/webhooks. The other subcommands drive the scripted tests.
+// factory/events. The other subcommands drive the scripted tests.
 package main
 
 import (

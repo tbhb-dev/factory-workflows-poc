@@ -8,7 +8,7 @@ use (
 	./factory/loop-worker
 	./factory/spike-cli
 	./factory/ui
-	./factory/webhooks
+	./factory/events
 	./factory/workflows
 	./products/slug
 )

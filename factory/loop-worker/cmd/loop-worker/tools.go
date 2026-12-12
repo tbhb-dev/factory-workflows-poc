@@ -202,7 +202,7 @@ func applied(ctx context.Context, args []string) error {
 	return nil
 }
 
-// sign makes the X-Hub-Signature-256 value for a body. The receiver is factory/webhooks.
+// sign makes the X-Hub-Signature-256 value for a body. The receiver is factory/events.
 func sign(secret, body []byte) string {
 	m := hmac.New(sha256.New, secret)
 	m.Write(body)

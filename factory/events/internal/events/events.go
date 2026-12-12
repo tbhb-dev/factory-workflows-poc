@@ -73,7 +73,7 @@ func Connect(ctx context.Context, url string) (*Bus, error) {
 	var nc *nats.Conn
 	var err error
 	for {
-		nc, err = nats.Connect(url, nats.MaxReconnects(-1), nats.ReconnectWait(time.Second), nats.Name("webhooks"))
+		nc, err = nats.Connect(url, nats.MaxReconnects(-1), nats.ReconnectWait(time.Second), nats.Name("tbhbdev-events"))
 		if err == nil {
 			break
 		}
