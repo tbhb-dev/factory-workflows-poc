@@ -82,7 +82,8 @@ func allowed(pkg, imp string) bool {
 	if strings.HasPrefix(rel, "internal/") {
 		// shared package: may import other shared packages; only a client may import a client.
 		if slices.ContainsFunc(sharedClients, func(c string) bool { return rel == c+"/client" }) {
-			return slices.ContainsFunc(sharedClients, func(c string) bool { return pkg == c+"/client" })
+			// the design also lets the worker main import a client
+			return strings.HasPrefix(pkg, "cmd/") || slices.ContainsFunc(sharedClients, func(c string) bool { return pkg == c+"/client" })
 		}
 		return true
 	}

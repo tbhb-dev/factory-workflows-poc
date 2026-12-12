@@ -5,6 +5,7 @@ package activities
 
 import (
 	"context"
+	"slices"
 	"sync"
 
 	"go.temporal.io/sdk/activity"
@@ -17,6 +18,8 @@ var Names = []string{"ListBuildPRs", "ReadPR", "UpdateBranchFromMain", "MarkPRRe
 
 // Activities holds the call counters the tests read. Each stub returns success.
 type Activities struct {
+	// Skip lists names that the worker main registers as real activities, so the stub doesn't.
+	Skip  []string
 	mu    sync.Mutex
 	calls map[string]int
 }
@@ -27,6 +30,9 @@ func (a *Activities) Calls(name string) int { a.mu.Lock(); defer a.mu.Unlock(); 
 
 func (a *Activities) Register(w worker.Registry) {
 	for _, n := range Names {
+		if slices.Contains(a.Skip, n) {
+			continue
+		}
 		w.RegisterActivityWithOptions(func(context.Context, any) (any, error) {
 			a.mu.Lock()
 			defer a.mu.Unlock()

@@ -5,6 +5,7 @@ package activities
 
 import (
 	"context"
+	"slices"
 	"sync"
 
 	"go.temporal.io/sdk/activity"
@@ -32,9 +33,11 @@ var (
 type Activities struct {
 	// RealDecide leaves the name "Decide" to the policy engine, which the worker main registers.
 	RealDecide bool
-	mu         sync.Mutex
-	calls      map[string]int
-	events     map[string]int // RecordEvent calls by event kind
+	// Skip lists names that the worker main registers as real activities, so the stub doesn't.
+	Skip   []string
+	mu     sync.Mutex
+	calls  map[string]int
+	events map[string]int // RecordEvent calls by event kind
 }
 
 func New() *Activities { return &Activities{calls: map[string]int{}, events: map[string]int{}} }
@@ -81,7 +84,7 @@ func (a *Activities) stub(name string) func(context.Context, any) (any, error) {
 // Register registers the stubs. Names that the build also uses are registered here only.
 func (a *Activities) Register(w worker.Registry) {
 	for _, n := range Names {
-		if n == "Decide" && a.RealDecide {
+		if (n == "Decide" && a.RealDecide) || slices.Contains(a.Skip, n) {
 			continue
 		}
 		w.RegisterActivityWithOptions(a.stub(n), activity.RegisterOptions{Name: n})
