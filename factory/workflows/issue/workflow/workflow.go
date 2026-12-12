@@ -177,6 +177,7 @@ func Issue(ctx workflow.Context) error {
 	ch := workflow.GetSignalChannel(ctx, "github_event")
 	var first Signal
 	ch.Receive(ctx, &first)
+	seen := map[string]bool{first.Delivery: true}
 	trig := first.event()
 	start := machine.Event{Kind: machine.KStart, Trigger: &trig, Delivery: first.Delivery, Sender: first.Sender,
 		Snapshot: machine.Snapshot{State: "open", Readiness: trig.Readiness}, Gate: trig.Gate}
@@ -188,6 +189,10 @@ func Issue(ctx workflow.Context) error {
 		sel.AddReceive(ch, func(c workflow.ReceiveChannel, _ bool) {
 			var g Signal
 			c.Receive(ctx, &g)
+			if g.Delivery != "" && seen[g.Delivery] { // a repeated delivery changes nothing
+				return
+			}
+			seen[g.Delivery] = true
 			s = d.apply(ctx, s, g.event())
 		})
 		if d.child != nil {

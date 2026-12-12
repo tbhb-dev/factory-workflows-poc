@@ -93,7 +93,7 @@ func newDispatcher(addr, ns, parks string) (*Dispatcher, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	return &Dispatcher{Rules: rules, Backend: TemporalBackend{c}, Parks: FileParks{parks}, Log: slog.Default()}, c.Close, nil
+	return &Dispatcher{Rules: rules, Backend: TemporalBackend{C: c, Namespace: ns}, Parks: FileParks{parks}, Log: slog.Default()}, c.Close, nil
 }
 
 func NewEvent(kind, delivery string, p obj) Event {

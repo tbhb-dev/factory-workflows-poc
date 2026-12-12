@@ -13,6 +13,10 @@ import (
 	"strings"
 	"testing"
 
+	"go.temporal.io/api/workflowservice/v1"
+	"go.temporal.io/sdk/client"
+	"google.golang.org/grpc"
+
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/signals"
 )
 
@@ -175,5 +179,46 @@ func TestLabelAndReadinessFields(t *testing.T) {
 	}
 	if got := Fields("pull_request", obj{"label": obj{"name": "skip_workflow"}})["label"]; got != "skip_workflow" {
 		t.Errorf("PR label %q", got)
+	}
+}
+
+// svc records what reaches the workflow service, which is where Temporal dedupes by request ID.
+type svc struct {
+	workflowservice.WorkflowServiceClient
+	startIDs, signalIDs []string
+}
+
+func (s *svc) SignalWithStartWorkflowExecution(_ context.Context, r *workflowservice.SignalWithStartWorkflowExecutionRequest, _ ...grpc.CallOption) (*workflowservice.SignalWithStartWorkflowExecutionResponse, error) {
+	s.startIDs = append(s.startIDs, r.RequestId)
+	return &workflowservice.SignalWithStartWorkflowExecutionResponse{}, nil
+}
+
+func (s *svc) SignalWorkflowExecution(_ context.Context, r *workflowservice.SignalWorkflowExecutionRequest, _ ...grpc.CallOption) (*workflowservice.SignalWorkflowExecutionResponse, error) {
+	s.signalIDs = append(s.signalIDs, r.RequestId)
+	return &workflowservice.SignalWorkflowExecutionResponse{}, nil
+}
+
+type fakeClient struct {
+	client.Client
+	s *svc
+}
+
+func (c fakeClient) WorkflowService() workflowservice.WorkflowServiceClient { return c.s }
+
+// TestDeliveryIDIsTheRequestID: the request that reaches Temporal carries the delivery ID, for a
+// signal-with-start and for a plain signal. The fake backend above can't see this.
+func TestDeliveryIDIsTheRequestID(t *testing.T) {
+	s := &svc{}
+	d, _ := newD(t)
+	d.Backend = TemporalBackend{C: fakeClient{s: s}, Namespace: "ns"}
+	issue := obj{"action": "opened", "repository": obj{"full_name": "o/r"}, "issue": obj{"number": 5.0}}
+	pr := obj{"action": "synchronize", "repository": obj{"full_name": "o/r"}, "number": 1.0, "pull_request": obj{"number": 1.0, "head": obj{"ref": "x"}}}
+	for _, e := range []Event{NewEvent("issues", "d9", issue), NewEvent("pull_request", "d10", pr)} {
+		if err := d.Route(context.Background(), e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !slices.Equal(s.startIDs, []string{"d9:issue-events"}) || !slices.Equal(s.signalIDs, []string{"d10:pr-events"}) {
+		t.Fatalf("start=%v signal=%v", s.startIDs, s.signalIDs)
 	}
 }
