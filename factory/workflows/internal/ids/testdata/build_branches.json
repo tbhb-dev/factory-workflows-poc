@@ -1,0 +1,13 @@
+[
+  {"ref": "agent/build/7/2", "issue": 7, "k": 2, "part": "", "ok": true, "build_key": "7/2"},
+  {"ref": "agent/build/7/2/a", "issue": 7, "k": 2, "part": "a", "ok": true, "build_key": "7/2"},
+  {"ref": "agent/build/12/1/api", "issue": 12, "k": 1, "part": "api", "ok": true, "build_key": "12/1"},
+  {"ref": "agent/build/7", "ok": false, "build_key": ""},
+  {"ref": "agent/build/7/x", "ok": false, "build_key": ""},
+  {"ref": "agent/build/7/2/", "ok": false, "build_key": ""},
+  {"ref": "agent/build/7/2/a/b", "ok": false, "build_key": ""},
+  {"ref": "agent/build/0/1", "ok": false, "build_key": ""},
+  {"ref": "build/7/2", "ok": false, "build_key": ""},
+  {"ref": "feature/x", "ok": false, "build_key": ""},
+  {"ref": "", "ok": false, "build_key": ""}
+]
