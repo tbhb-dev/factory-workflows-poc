@@ -3,7 +3,10 @@
 
 package github
 
-import "context"
+import (
+	"context"
+	"errors"
+)
 
 // Activity names, on the workflows-github queue.
 const (
@@ -21,7 +24,32 @@ const (
 	ReopenIssueName    = "ReopenIssue"
 	ClosePRName        = "ClosePR"
 	RerunChecksName    = "RerunChecks"
+	OpenPRName         = "OpenPR"
+	PostReviewName     = "PostReview"
+	EnqueuePRName      = "EnqueuePR"
 )
+
+// OpenPRInput is the input of OpenPR: the repository "owner/repo", the pushed branch, and the text.
+type OpenPRInput struct{ Repo, Branch, Title, Body string }
+
+// PRRef is what OpenPR returns.
+type PRRef struct {
+	Ref    string // "owner/repo#n"
+	Number int
+	Head   string
+}
+
+// ReviewInput is the input of PostReview: the verdict (GO or BLOCK) at the head the reviewer judged.
+type ReviewInput struct{ Ref, Head, Verdict, Note string }
+
+// EnqueueInput is the input of EnqueuePR. A moved head is a refusal that no retry fixes.
+type EnqueueInput struct{ Ref, Head string }
+
+// ErrHeadMoved is the refusal when the PR's head differs from the judged one. No retry fixes it, so the activity
+// that wraps the client turns it into a non-retryable application error of type HeadMoved.
+var ErrHeadMoved = errors.New("github: the head moved")
+
+const HeadMoved = "head_moved"
 
 // ReadInput is the input of ReadIssue and ReadPR: the reference "owner/repo#n".
 type ReadInput struct{ Ref string }
@@ -36,6 +64,7 @@ type IssueSnapshot struct {
 	Type         string
 	Readiness    string
 	BodyRevision string // the first 12 hex digits of the body's SHA-256
+	Title, Body  string
 	UpdatedAt    string
 }
 
@@ -48,6 +77,7 @@ type PRSnapshot struct {
 	AuthorKind string // agent, person or bot
 	Labels     []string
 	Head       string
+	HeadRef    string // the head branch
 	Base       string
 	Draft      bool
 	Merged     bool

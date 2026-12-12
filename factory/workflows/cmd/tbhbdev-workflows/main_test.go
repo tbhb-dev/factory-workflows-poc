@@ -116,6 +116,14 @@ func TestAdmissionOnRealEngine(t *testing.T) {
 			}
 		})
 	}
+	t.Run("spike_app_pr_takes_T1_with_the_worker_s_bot_share", func(t *testing.T) {
+		pa := pactivities.New()
+		stepAside(iactivities.New(), bactivities.New(), pa)
+		a := runPR(t, pa.BotShare, pactivities.Snap{Author: "tbhb-dev-factory-workflows-spike[bot]", Merged: true, Closed: true}, opened, merged)
+		if got := a.Owners(); !slices.Equal(got, []string{"workflow"}) {
+			t.Errorf("RecordOwnership owners = %v, want [workflow]", got)
+		}
+	})
 	t.Run("duplicate_pr_opened_one_record", func(t *testing.T) {
 		a := runPR(t, in, renovate, opened, opened, merged)
 		if got := a.Owners(); !slices.Equal(got, []string{"workflow"}) {
@@ -160,5 +168,31 @@ func TestGitHubClientLoadsKeyFromConnect(t *testing.T) {
 	t.Setenv("SPIKE_GITHUB_INSTALLATION_ID", "7")
 	if githubClient() == nil {
 		t.Fatal("no client: ReadPR would stay a stub")
+	}
+}
+
+// With the real activities on, every name still registers once: the stubs step aside, as main wires them.
+func TestRealActivitiesRegisterEachNameOnce(t *testing.T) {
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+	ia, ba, pa := iactivities.New(), bactivities.New(), pactivities.New()
+	ia.RealDecide, pa.RealDecide = true, true
+	ia.Skip, ba.Skip = []string{"ReadIssue"}, []string{"ReadPR"} // main's real reads, registered after
+	stepAside(ia, ba, pa)
+	eng, err := engine.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := &onceRegistry{Registry: env, t: t, seen: map[string]bool{}}
+	register(reg, ia, ba, pa, eng)
+	registerReal(reg, &bactivities.Real{}, &pactivities.Real{}, pa)
+	for _, name := range append(append(bactivities.RealNames, pactivities.RealNames...), "ReadOwnership", "SignalWithStart") {
+		if !reg.seen[name] {
+			t.Errorf("%s was not registered", name)
+		}
+	}
+	// The PR's stub answers ReadOwnership (the issue's would say {"ok":true}, which admits nothing), with this share.
+	if pa.Share != 100 || pa.BotShare != 100 || !slices.Contains(ia.Skip, "ReadOwnership") {
+		t.Errorf("share %d, bot share %d, issue skips %v", pa.Share, pa.BotShare, ia.Skip)
 	}
 }

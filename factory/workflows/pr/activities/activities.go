@@ -6,6 +6,7 @@ package activities
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 
 	"go.temporal.io/sdk/activity"
@@ -17,7 +18,7 @@ const RenovateBot = "tbhb-dev-renovate[bot]"
 
 // OnlyNames are the activities of pr/activities.md that no other entity registers.
 var OnlyNames = []string{"ClassifyEjection", "RequestApproval", "AddLabel", "RemoveLabel", "CommentOnPR",
-	"PostTier0Approval", "PostApproval", "EnqueuePR", "RerunChecks"}
+	"PostTier0Approval", "PostApproval", "EnqueuePR", "RerunChecks", "PostReview"}
 
 // SharedNames are the activities that the issue's or the build's stubs register too. The test env registers them here;
 // the worker main leaves them to the issue's Activities.
@@ -42,6 +43,10 @@ type Snap struct {
 }
 
 type Activities struct {
+	// Skip lists names that the worker main registers as real activities, so the stub doesn't.
+	Skip []string
+	// Share is the canary share, in percent, that the ReadOwnership stub returns.
+	Share int
 	// RealDecide leaves the name "Decide" to the policy engine, which a test or the worker main registers.
 	RealDecide bool
 	mu         sync.Mutex
@@ -86,7 +91,7 @@ func (a *Activities) stub(name string) func(context.Context, any) (any, error) {
 		case "ReadPR":
 			return a.snaps[fmt.Sprint(m["Ref"])], nil
 		case "ReadOwnership":
-			return map[string]any{"Owner": "", "BotShare": a.BotShare}, nil
+			return map[string]any{"Owner": "", "Share": a.Share, "BotShare": a.BotShare}, nil
 		case "RecordOwnership":
 			a.owners = append(a.owners, fmt.Sprint(m["Owner"]))
 		}
@@ -96,7 +101,7 @@ func (a *Activities) stub(name string) func(context.Context, any) (any, error) {
 
 func (a *Activities) register(w worker.Registry, names []string) {
 	for _, n := range names {
-		if n == "Decide" && a.RealDecide {
+		if (n == "Decide" && a.RealDecide) || slices.Contains(a.Skip, n) {
 			continue
 		}
 		w.RegisterActivityWithOptions(a.stub(n), activity.RegisterOptions{Name: n})
@@ -107,6 +112,10 @@ func (a *Activities) register(w worker.Registry, names []string) {
 func (a *Activities) Register(w worker.Registry) {
 	a.register(w, OnlyNames)
 }
+
+// RegisterOnly registers the stubs of just these names, for a shared name that the worker main takes from the PR's
+// stubs instead of the issue's.
+func (a *Activities) RegisterOnly(w worker.Registry, names ...string) { a.register(w, names) }
 
 // RegisterShared is for tests, where no issue Activities holds the shared names.
 func (a *Activities) RegisterShared(w worker.Registry) { a.register(w, SharedNames) }
