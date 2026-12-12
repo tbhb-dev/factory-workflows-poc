@@ -24,9 +24,9 @@
 //     itself. A request sent under WithCount is also added to that Count.
 //   - Tokens and keys are never printed, logged or put in an error.
 //
-// SecretRefused is non-retryable. A BudgetError clears by itself, so a caller
-// running under a retrying scheduler should retry it after RetryAfter, not at
-// its ordinary backoff.
+// SecretRefused and BudgetError are both non-retryable by a scheduler's
+// ordinary backoff: a BudgetError clears only as the hour slides, so a caller
+// should wait (its own reconcile timer) and ask again, not retry in a burst.
 package ghclient
 
 import (

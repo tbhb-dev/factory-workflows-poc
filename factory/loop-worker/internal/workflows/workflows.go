@@ -134,12 +134,39 @@ const maxSeen = 500
 
 // budgetWaitMin and budgetWaitMax bound a read that waits on the GitHub request budget: doubling from the first,
 // and giving up after the longest total, which is more than the hour window the budget slides over.
+// (budget-wait v1, kept for replay; v2 waits on the reconcile timer, see waitOutBudget.)
 const (
 	budgetWaitMin = 30 * time.Second
 	budgetWaitMax = 90 * time.Minute
 )
 
-// isBudget reports whether err is the activities' retryable budget refusal.
+// budgetFaultAfter is how long the GitHub budget may refuse a PR's reads before the workflow raises a platform fault.
+const budgetFaultAfter = time.Hour
+
+// waitOutBudget is the budget-wait v2 loop: while err is a budget refusal, which the activity does not retry, wait
+// on the reconcile timer and call again. A refusal that lasts budgetFaultAfter is a platform fault, not a PR problem.
+func waitOutBudget(ctx workflow.Context, reconcile time.Duration, err error, call func() error) error {
+	log := workflow.GetLogger(ctx)
+	for since := workflow.Now(ctx); isBudget(err); {
+		if workflow.Now(ctx).Sub(since) >= budgetFaultAfter {
+			return temporal.NewApplicationError(fmt.Sprintf("the GitHub request budget refused reads for %s: %v", budgetFaultAfter, err), wf.ErrPlatformFault)
+		}
+		log.Warn("GitHub request budget refused a read; waiting for the reconcile timer", "wait", reconcile)
+		if serr := workflow.Sleep(ctx, reconcile); serr != nil {
+			return serr
+		}
+		err = call()
+	}
+	return err
+}
+
+// isFault reports whether err is the platform fault waitOutBudget raises.
+func isFault(err error) bool {
+	var ae *temporal.ApplicationError
+	return errors.As(err, &ae) && ae.Type() == wf.ErrPlatformFault
+}
+
+// isBudget reports whether err is the activities' budget refusal.
 func isBudget(err error) bool {
 	var ae *temporal.ApplicationError
 	return err != nil && errors.As(err, &ae) && ae.Type() == wf.ErrBudget
@@ -379,7 +406,14 @@ func PR(ctx workflow.Context, in PRInput) (prErr error) {
 	read := func() (wf.PRState, error) {
 		var st wf.PRState
 		err := workflow.ExecuteActivity(act(ctx, "loops-github", 2*time.Minute, 0, 5), wf.ActReadPR, in.Repo, in.PR).Get(ctx, &st)
-		// The GitHub request budget frees itself as the hour slides: wait and ask again, do not fail the PR.
+		// The version is read only on a refusal, as before, so histories without a refusal replay unchanged.
+		if isBudget(err) && workflow.GetVersion(ctx, "budget-wait", workflow.DefaultVersion, 2) >= 2 {
+			err = waitOutBudget(ctx, in.T.Reconcile, err, func() error {
+				return workflow.ExecuteActivity(act(ctx, "loops-github", 2*time.Minute, 0, 5), wf.ActReadPR, in.Repo, in.PR).Get(ctx, &st)
+			})
+			return st, err
+		}
+		// Before budget-wait v2: wait and ask again with doubling waits.
 		for wait, waited := budgetWaitMin, time.Duration(0); isBudget(err) && waited < budgetWaitMax &&
 			workflow.GetVersion(ctx, "budget-wait", workflow.DefaultVersion, 1) >= 1; wait = min(2*wait, 5*time.Minute) {
 			log.Warn("GitHub request budget reached; waiting", "wait", wait)
@@ -690,7 +724,16 @@ func PR(ctx workflow.Context, in PRInput) (prErr error) {
 			if workflow.GetVersion(ctx, "review-brief", workflow.DefaultVersion, 1) >= 1 {
 				// A run cannot read GitHub, so the review text goes into the brief; no text, no fix run.
 				var body string
-				rerr := workflow.ExecuteActivity(act(ctx, "loops-github", time.Minute, 0, 3), wf.ActReadReview, in.Repo, in.PR, st.HeadSHA).Get(ctx, &body)
+				readReview := func() error {
+					return workflow.ExecuteActivity(act(ctx, "loops-github", time.Minute, 0, 3), wf.ActReadReview, in.Repo, in.PR, st.HeadSHA).Get(ctx, &body)
+				}
+				rerr := readReview()
+				// The version is read only on a refusal, so histories without one replay unchanged.
+				if isBudget(rerr) && workflow.GetVersion(ctx, "budget-wait-review", workflow.DefaultVersion, 1) >= 1 {
+					if rerr = waitOutBudget(ctx, in.T.Reconcile, rerr, readReview); isFault(rerr) || temporal.IsCanceledError(rerr) {
+						return rerr
+					}
+				}
 				if rerr == nil && body == "" {
 					body = noteAt[st.HeadSHA] // the review run posted a COMMENT (single identity), not CHANGES_REQUESTED
 				}
