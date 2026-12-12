@@ -1,0 +1,168 @@
+namespace Factory {
+  // Who asks. The principal is whoever's judgment the act rests on.
+  entity Role;
+  entity Person in [Role];
+  entity Session;
+  entity Workflow;
+  entity Run {
+    purpose: String,
+    family: String,
+  };
+
+  // What the act touches.
+  entity Repo;
+  entity Issue in [Repo] {
+    type: String,
+  };
+  entity PR in [Repo] {
+    author: String,
+    author_kind: String,
+    maker_family: String,
+  };
+
+  // Facts that more than one action carries.
+  type Canary = {
+    bucket: Long,
+    share: Long,
+    bot_share: Long,
+  };
+  type PRFacts = {
+    head: String,
+    ci: String,
+    draft: Bool,
+    has_owner: Bool,
+    labels: Set<String>,
+    path_classes: Set<String>,
+  };
+
+  // Admission by the canary.
+  action AdmitIssue appliesTo {
+    principal: Workflow,
+    resource: Issue,
+    context: { approvals: Set<String>, canary: Canary, work_designed: Bool },
+  };
+  action AdmitPR appliesTo {
+    principal: Workflow,
+    resource: PR,
+    context: { approvals: Set<String>, canary: Canary, pr: PRFacts },
+  };
+
+  // The issue workflow.
+  action SetReady appliesTo {
+    principal: [Person, Session, Run],
+    resource: Issue,
+    context: { approvals: Set<String>, ready_gate_ok: Bool, independent_review_ok: Bool },
+  };
+  action CreateIssues appliesTo {
+    principal: [Workflow, Run],
+    resource: Issue,
+    context: { approvals: Set<String>, filed_as: String, count: Long },
+  };
+  action StartBuild appliesTo {
+    principal: [Workflow, Run],
+    resource: Issue,
+    context: { approvals: Set<String>, build_reason: String, ready_gate_ok: Bool, pr_author_kind?: String, pr_opted_out?: Bool },
+  };
+  action CloseIssue appliesTo {
+    principal: [Workflow, Run, Person],
+    resource: Issue,
+    context: { approvals: Set<String>, close_reason: String, closure_result: String, assessment_current: Bool },
+  };
+  action ApplyOutcome appliesTo {
+    principal: Run,
+    resource: Issue,
+    context: { approvals: Set<String>, outcome: String },
+  };
+
+  // The build workflow.
+  action SplitPR appliesTo {
+    principal: Run,
+    resource: PR,
+    context: { approvals: Set<String>, parts: Long },
+  };
+  action OverrideSizeLimit appliesTo {
+    principal: Run,
+    resource: PR,
+    context: { approvals: Set<String>, head: String },
+  };
+
+  // The PR workflow.
+  action ReviewPR appliesTo {
+    principal: Workflow,
+    resource: PR,
+    context: { approvals: Set<String>, pr: PRFacts },
+  };
+  action FixPR appliesTo {
+    principal: Workflow,
+    resource: PR,
+    context: { approvals: Set<String>, pr: PRFacts, fix_reason: String },
+  };
+  action CarryApproval appliesTo {
+    principal: Workflow,
+    resource: PR,
+    context: { approvals: Set<String>, pr: PRFacts, judged_head: String, patch_unchanged: Bool, base_merge_clean: Bool },
+  };
+  action MergePR appliesTo {
+    principal: Workflow,
+    resource: PR,
+    context: {
+      approvals: Set<String>,
+      pr: PRFacts,
+      verdict: String,
+      judged_head: String,
+      approved_at_head: Bool,
+      review_tier_used: Long,
+      policy_change: String,
+    },
+  };
+  action ClosePR appliesTo {
+    principal: [Person, Session],
+    resource: PR,
+    context: { approvals: Set<String> },
+  };
+
+  // The preview child.
+  action StartPreview appliesTo {
+    principal: Workflow,
+    resource: PR,
+    context: { approvals: Set<String>, component: String, preview_declared: Bool, slots_used: Long, slot_cap: Long },
+  };
+
+  // Commands from people and other workflows.
+  action HoldWork appliesTo {
+    principal: [Person, Session],
+    resource: PR,
+    context: { approvals: Set<String> },
+  };
+  action ReleaseHold appliesTo {
+    principal: [Person, Session, Workflow],
+    resource: [Issue, PR],
+    context: { approvals: Set<String>, hold: String },
+  };
+  action HandBack appliesTo {
+    principal: [Person, Session],
+    resource: [Issue, PR],
+    context: { approvals: Set<String>, trigger: String },
+  };
+
+  // Every workflow's terminal faults.
+  action HandleFault appliesTo {
+    principal: Workflow,
+    resource: [Issue, PR],
+    context: { approvals: Set<String>, fault_class: String, has_owner: Bool },
+  };
+
+  // The Change work child, whose design comes later.
+  action ApplyChange appliesTo {
+    principal: [Workflow, Run],
+    resource: Issue,
+    context: {
+      approvals: Set<String>,
+      class: String,
+      hosts: Set<String>,
+      method: String,
+      merged: Bool,
+      plan_digest: String,
+    },
+  };
+}
