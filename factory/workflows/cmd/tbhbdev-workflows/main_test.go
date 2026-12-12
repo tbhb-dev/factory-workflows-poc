@@ -4,6 +4,10 @@
 package main
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -128,5 +132,33 @@ func TestWorkerOptionsVersioning(t *testing.T) {
 	v := o.DeploymentOptions
 	if !v.UseVersioning || v.Version.DeploymentName != "d" || v.Version.BuildID != "b-0123456789ab" || v.DefaultVersioningBehavior != workflow.VersioningBehaviorPinned {
 		t.Errorf("%+v", v)
+	}
+}
+
+// A host configured only through SPIKE_APP_OP_REF (no key file) must get the real ReadPR and ReadIssue.
+func TestGitHubClientLoadsKeyFromConnect(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/vaults":
+			_, _ = w.Write([]byte(`[{"id":"v1"}]`))
+		case "/v1/vaults/v1/items":
+			_, _ = w.Write([]byte(`[{"id":"i1"}]`))
+		default:
+			_, _ = w.Write([]byte(`{"fields":[{"label":"app_id","value":"42"},{"label":"private_key","value":"-----BEGIN RSA PRI` + `VATE KEY----- AAAA -----END RSA PRI` + `VATE KEY-----"}]}`))
+		}
+	}))
+	defer srv.Close()
+	tok := filepath.Join(t.TempDir(), "tok")
+	if err := os.WriteFile(tok, []byte("t"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SPIKE_CONNECT_TOKEN_FILE", tok)
+	t.Setenv("SPIKE_CONNECT_ENDPOINTS", srv.URL)
+	t.Setenv("SPIKE_APP_OP_REF", "v/i")
+	t.Setenv("SPIKE_GITHUB_APP_ID", "")
+	t.Setenv("SPIKE_GITHUB_APP_KEY_FILE", "")
+	t.Setenv("SPIKE_GITHUB_INSTALLATION_ID", "7")
+	if githubClient() == nil {
+		t.Fatal("no client: ReadPR would stay a stub")
 	}
 }
