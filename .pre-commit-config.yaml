@@ -1,0 +1,35 @@
+---
+# SPDX-License-Identifier: Apache-2.0
+# Copyright Tony Burns
+
+default_stages: [pre-commit]
+default_install_hook_types: [pre-commit, commit-msg, pre-push]
+
+# Never touch build output or sibling worktrees.
+exclude: ^(bazel-[^/]+|\.worktrees)/|(^|/)testdata/
+
+repos:
+  - repo: builtin
+    hooks:
+      - id: check-added-large-files
+        args: [--maxkb=19531, --enforce-all]
+      - id: check-case-conflict
+      - id: check-merge-conflict
+      - id: check-symlinks
+      - id: fix-byte-order-marker
+      - id: mixed-line-ending
+
+  - repo: local
+    hooks:
+      # Uses the repo's own gitleaks policy.
+      - id: gitleaks
+        name: gitleaks (staged changes)
+        language: system
+        entry: gitleaks git --pre-commit --staged --redact --config .gitleaks.toml
+        pass_filenames: false
+        always_run: true
+      - id: gofmt
+        name: gofmt
+        language: system
+        entry: bash -c 'out=$(gofmt -l "$@"); [ -z "$out" ] || { echo "$out"; exit 1; }' --
+        types: [go]
