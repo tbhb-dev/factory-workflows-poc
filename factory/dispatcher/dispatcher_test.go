@@ -1,0 +1,162 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright Tony Burns
+
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/signals"
+)
+
+// fake models Temporal's workflow-ID semantics: a start creates an execution only when none exists.
+type fake struct {
+	running map[string]bool
+	starts  int
+	sent    []signals.Request
+}
+
+func (f *fake) Send(_ context.Context, r signals.Request) error {
+	f.sent = append(f.sent, r)
+	if !f.running[r.WorkflowID] {
+		if !r.StartIfAbsent {
+			return ErrNotFound
+		}
+		f.running[r.WorkflowID] = true
+		f.starts++
+	}
+	return nil
+}
+
+func newD(t *testing.T) (*Dispatcher, *fake) {
+	t.Helper()
+	b, err := os.ReadFile("routes.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules, err := LoadRules(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &fake{running: map[string]bool{}}
+	return &Dispatcher{Rules: rules, Backend: f, Parks: FileParks{t.TempDir()}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}, f
+}
+
+func TestRoutes(t *testing.T) {
+	var cases []struct {
+		Name    string
+		Kind    string
+		Payload obj
+		Want    []struct {
+			Rule  string
+			ID    string
+			Start bool
+		}
+		Parked []string
+	}
+	b, _ := os.ReadFile("testdata/cases.json")
+	if err := json.Unmarshal(b, &cases); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cases {
+		t.Run(c.Name, func(t *testing.T) {
+			d, f := newD(t)
+			// every target "exists", so signal-only rules succeed
+			for _, w := range c.Want {
+				f.running[w.ID] = true
+			}
+			if err := d.Route(context.Background(), NewEvent(c.Kind, "d1", c.Payload)); err != nil {
+				t.Fatal(err)
+			}
+			if len(f.sent) != len(c.Want) {
+				t.Fatalf("sent %d, want %d: %+v", len(f.sent), len(c.Want), f.sent)
+			}
+			for i, w := range c.Want {
+				g := f.sent[i]
+				p := g.Payload.(obj)
+				if g.WorkflowID != w.ID || g.StartIfAbsent != w.Start || g.Signal != "github_event" ||
+					!strings.HasPrefix(g.RequestID, "d1:"+w.Rule) || p["delivery"] != "d1" || p["kind"] != c.Kind || p["sender"] != str(c.Payload, "sender", "login") {
+					t.Errorf("%s: %+v", w.Rule, g)
+				}
+			}
+			for _, r := range c.Parked {
+				if !d.Parks.Has("d1", r) {
+					t.Errorf("rule %s not parked", r)
+				}
+			}
+		})
+	}
+}
+
+func TestDropNotFound(t *testing.T) {
+	d, f := newD(t) // nothing running: pr-events gets NotFound, which drop_not_found makes done
+	p := obj{"action": "synchronize", "repository": obj{"full_name": "o/r"}, "number": 1.0, "pull_request": obj{"number": 1.0, "head": obj{"ref": "x"}}}
+	if err := d.Route(context.Background(), NewEvent("pull_request", "d2", p)); err != nil || len(f.sent) != 1 {
+		t.Fatal(err, f.sent)
+	}
+}
+
+func TestParkedRuleIsSkippedOnRedelivery(t *testing.T) {
+	d, f := newD(t)
+	p := obj{"action": "sub_issue_added", "repository": obj{"full_name": "o/r"}, "parent_issue": obj{"number": 1.0}}
+	for range 2 {
+		if err := d.Route(context.Background(), NewEvent("sub_issues", "d3", p)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !d.Parks.Has("d3", "issue-sub") || len(f.sent) != 2 { // issue-parent runs each time, issue-sub never
+		t.Fatalf("parked=%v sent=%d", d.Parks.Has("d3", "issue-sub"), len(f.sent))
+	}
+}
+
+func TestSameDeliveryTwiceStartsOnce(t *testing.T) {
+	d, f := newD(t)
+	p := obj{"action": "opened", "repository": obj{"full_name": "o/r"}, "issue": obj{"number": 5.0}}
+	for range 2 {
+		if err := d.Route(context.Background(), NewEvent("issues", "d4", p)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if f.starts != 1 || len(f.sent) != 2 || f.sent[0].RequestID != f.sent[1].RequestID {
+		t.Fatalf("starts=%d sent=%d", f.starts, len(f.sent))
+	}
+}
+
+func TestBuildKeyTable(t *testing.T) {
+	b, err := os.ReadFile("../workflows/internal/ids/testdata/build_branches.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Ref      string `json:"ref"`
+		BuildKey string `json:"build_key"`
+	}
+	if err := json.Unmarshal(b, &cases); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cases {
+		p := obj{"pull_request": obj{"head": obj{"ref": c.Ref}}}
+		if got := Fields("pull_request", p)["build_key"]; got != c.BuildKey {
+			t.Errorf("%q: build_key %q, want %q", c.Ref, got, c.BuildKey)
+		}
+	}
+}
+
+func TestEveryRuleIsCovered(t *testing.T) {
+	d, _ := newD(t)
+	want := []string{"issue-events", "issue-blocked", "issue-blocking", "issue-parent", "issue-sub", "build-pr-opened", "pr-opened", "pr-events"}
+	var got []string
+	for _, r := range d.Rules {
+		got = append(got, r.Name)
+	}
+	if !slices.Equal(got, want) {
+		t.Fatal(got)
+	}
+}

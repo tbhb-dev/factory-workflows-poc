@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright Tony Burns
+#
+# Dispatcher rules from Designs/factory-workflows/platform/routing.md, in part C's rule format.
+# A rule matches when any clause in `match` does. Every matching rule runs, in order.
+rules:
+  - name: issue-events
+    live: true
+    match:
+      - {kind: [issues]}
+      - {kind: [issue_comment], is_pull_request: false}
+    action: signal_with_start
+    workflow_id: "issue/{{.repository}}/{{.number}}"
+    workflow_type: Issue
+    reuse: allow_duplicate
+  - name: issue-blocked
+    live: true
+    match: [{kind: [issue_dependencies]}]
+    action: signal_with_start
+    workflow_id: "issue/{{.blocked_issue_repository}}/{{.blocked_issue_number}}"
+    workflow_type: Issue
+    reuse: allow_duplicate
+  - name: issue-blocking
+    live: true
+    match: [{kind: [issue_dependencies]}]
+    action: signal_with_start
+    workflow_id: "issue/{{.blocking_issue_repository}}/{{.blocking_issue_number}}"
+    workflow_type: Issue
+    reuse: allow_duplicate
+  - name: issue-parent
+    live: true
+    match: [{kind: [sub_issues]}]
+    action: signal_with_start
+    workflow_id: "issue/{{.parent_issue_repository}}/{{.parent_issue_number}}"
+    workflow_type: Issue
+    reuse: allow_duplicate
+  - name: issue-sub
+    live: true
+    match: [{kind: [sub_issues]}]
+    action: signal_with_start
+    workflow_id: "issue/{{.sub_issue_repository}}/{{.sub_issue_number}}"
+    workflow_type: Issue
+    reuse: allow_duplicate
+  - name: build-pr-opened
+    live: true
+    match: [{kind: [pull_request], action: [opened], build_key: set}]
+    action: signal
+    workflow_id: "build/{{.repository}}/{{.build_key}}"
+    drop_not_found: true
+  - name: pr-opened
+    live: true
+    match:
+      - {kind: [pull_request], action: [opened], build_key: empty}
+      - {kind: [pull_request], action: [reopened]}
+    action: signal_with_start
+    workflow_id: "pr/{{.repository}}/{{.number}}"
+    workflow_type: PR
+    reuse: allow_duplicate
+  - name: pr-events
+    live: true
+    match:
+      - {kind: [pull_request], not_action: [opened, reopened]}
+      - {kind: [pull_request_review, pull_request_review_comment]}
+      - {kind: [issue_comment], is_pull_request: true}
+    action: signal
+    workflow_id: "pr/{{.repository}}/{{.number}}"
+    drop_not_found: true
