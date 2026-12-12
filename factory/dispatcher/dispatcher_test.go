@@ -160,3 +160,20 @@ func TestEveryRuleIsCovered(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestLabelAndReadinessFields(t *testing.T) {
+	ev := func(action, label string) obj {
+		return obj{"action": action, "label": obj{"name": label}, "issue": obj{"number": float64(7)}}
+	}
+	for _, c := range []struct{ action, label, want string }{
+		{"labeled", "ready", "Ready"}, {"unlabeled", "ready", "removed"}, {"labeled", "bug", ""}, {"edited", "ready", ""},
+	} {
+		f := Fields("issues", ev(c.action, c.label))
+		if f["readiness"] != c.want || f["label"] != c.label {
+			t.Errorf("%s %s: readiness %q label %q, want %q", c.action, c.label, f["readiness"], f["label"], c.want)
+		}
+	}
+	if got := Fields("pull_request", obj{"label": obj{"name": "skip_workflow"}})["label"]; got != "skip_workflow" {
+		t.Errorf("PR label %q", got)
+	}
+}

@@ -43,6 +43,16 @@ func Fields(kind string, p obj) map[string]string {
 	if f["number"] == "" {
 		f["number"] = str(p, "issue", "number")
 	}
+	f["label"] = str(p, "label", "name") // the PR workflow's opt-out label reads it
+	// The issue workflow starts Build on Readiness "Ready" and leaves it on "removed"; the "ready" label is that field.
+	if kind == "issues" && str(p, "label", "name") == "ready" {
+		switch str(p, "action") {
+		case "labeled":
+			f["readiness"] = "Ready"
+		case "unlabeled":
+			f["readiness"] = "removed"
+		}
+	}
 	if kind == "issue_comment" && get(p, "issue", "pull_request") != nil {
 		f["is_pull_request"] = "true"
 	}
