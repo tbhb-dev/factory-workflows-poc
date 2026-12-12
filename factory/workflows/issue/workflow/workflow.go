@@ -3,7 +3,184 @@
 
 package workflow
 
-import "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/issue/machine"
+import (
+	"errors"
+	"strconv"
+	"strings"
+	"time"
 
-// Stub: the Temporal workflow function and Register come with the SDK.
-var _ = machine.Apply
+	"go.temporal.io/sdk/temporal"
+	"go.temporal.io/sdk/worker"
+	"go.temporal.io/sdk/workflow"
+
+	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/contracts"
+	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/events"
+	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/mode"
+	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/policy"
+	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/queues"
+	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/issue/activities"
+	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/issue/machine"
+)
+
+// Signal is the dispatcher's github_event payload. The dispatcher doesn't send Readiness yet: the driver
+// reads it from Fields["readiness"] ("Ready" or "removed"). See the PR's open questions.
+type Signal struct {
+	Delivery, Kind, Action, Sender string
+	Fields                         map[string]string
+}
+
+func (g Signal) event() machine.Event {
+	e := machine.Event{Kind: machine.KGitHubEvent, Action: g.Action, Delivery: g.Delivery, Sender: g.Sender, Readiness: g.Fields["readiness"]}
+	e.Gate.Pass = true // CheckReadyGate stub
+	return e
+}
+
+type driver struct {
+	skeleton bool
+	id       string
+	child    workflow.ChildWorkflowFuture
+	cancel   workflow.CancelFunc
+}
+
+// writes are the effects that skeleton mode turns into no-ops (rule 2).
+var writes = map[string]bool{machine.OpSetStatus: true, machine.OpAllocateBuild: true, machine.OpRecordBuildResult: true, machine.OpRunClosureChecks: true}
+
+var queueOf = map[string]string{
+	"RecordEvent": queues.WorkflowsEvents, policy.DecideName: queues.WorkflowsPolicy, "CheckBody": queues.WorkflowsChecks,
+	"CheckReadyGate": queues.WorkflowsChecks, "RunClosureChecks": queues.WorkflowsChecks, "ReadEdges": queues.WorkflowsAPI,
+	"SetIssueStatus": queues.WorkflowsGitHub, "AllocateBuild": queues.WorkflowsAPI, "RecordBuildResult": queues.WorkflowsAPI,
+}
+
+var opActivity = map[string]string{
+	machine.OpSetStatus: "SetIssueStatus", machine.OpAllocateBuild: "AllocateBuild", machine.OpRecordBuildResult: "RecordBuildResult",
+	machine.OpRunClosureChecks: "RunClosureChecks", machine.OpReadEdges: "ReadEdges", machine.OpCheckBody: "CheckBody",
+}
+
+func (d *driver) call(ctx workflow.Context, name string, in, out any) error {
+	q := queueOf[name]
+	if q == "" {
+		q = queues.WorkflowsGitHub
+	}
+	ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
+		TaskQueue: q, StartToCloseTimeout: time.Minute, RetryPolicy: &temporal.RetryPolicy{MaximumAttempts: 3},
+	})
+	return workflow.ExecuteActivity(ctx, name, in).Get(ctx, out)
+}
+
+// gates are the decision points a candidate row names, asked before Apply (rule 8).
+func gates(e machine.Event) []string {
+	if e.Kind == machine.KStart && e.Trigger != nil {
+		e = *e.Trigger
+	}
+	if e.Kind == machine.KGitHubEvent && e.Readiness == "Ready" {
+		return []string{"SetReady", "StartBuild"}
+	}
+	return nil
+}
+
+func (d *driver) apply(ctx workflow.Context, s machine.State, e machine.Event) machine.State {
+	e.Answers = map[string]policy.Decision{}
+	for _, g := range gates(e) {
+		var dec policy.Decision
+		if err := d.call(ctx, policy.DecideName, policy.Request{Action: policy.Action(g)}, &dec); err != nil {
+			dec = policy.Decision{Outcome: policy.Deny}
+		}
+		e.Answers[g] = dec
+	}
+	if e.Trigger != nil {
+		e.Trigger.Gate.Pass = true
+	}
+	ns, effs, err := machine.Apply(s, e)
+	if err != nil { // rule 7: record issue_fault and take hold incident. HandleFault is left for later.
+		_ = d.call(ctx, "RecordEvent", events.Event{Kind: events.Fault("issue"), WorkflowID: d.id}, nil)
+		ns = s
+		ns.Holds = append(ns.Holds, machine.Incident)
+		ns.Resume = s.Stage
+		return ns
+	}
+	for _, f := range effs {
+		d.exec(ctx, f)
+	}
+	return ns
+}
+
+func (d *driver) exec(ctx workflow.Context, f machine.Effect) {
+	switch f.Op {
+	case machine.OpRecord:
+		_ = d.call(ctx, "RecordEvent", events.Event{Kind: events.Kind(f.Arg), WorkflowID: d.id, RowID: f.Row}, nil)
+	case machine.OpStartChild:
+		cctx, cancel := workflow.WithCancel(ctx)
+		d.cancel = cancel
+		cctx = workflow.WithChildOptions(cctx, workflow.ChildWorkflowOptions{WorkflowID: f.Arg, TaskQueue: queues.Workflows})
+		d.child = workflow.ExecuteChildWorkflow(cctx, "Build", contracts.BuildInput{Version: 1, Issue: issueRef(d.id)})
+	case machine.OpCancelChild:
+		if d.cancel != nil {
+			d.cancel()
+		}
+		d.child = nil
+	case machine.OpEnd:
+	default:
+		if writes[f.Op] && d.skeleton {
+			return // rule 2: a write or launch is a no-op in skeleton mode
+		}
+		if name := opActivity[f.Op]; name != "" {
+			_ = d.call(ctx, name, map[string]any{"workflow": d.id}, nil)
+		}
+	}
+}
+
+func issueRef(id string) contracts.Ref { // issue/<owner>/<repo>/<n>
+	p := strings.Split(id, "/")
+	if len(p) != 4 {
+		return contracts.Ref{}
+	}
+	n, _ := strconv.Atoi(p[3])
+	return contracts.Ref{Owner: p[1], Repo: p[2], N: n}
+}
+
+// Issue is the walking skeleton's driver. A signal-with-start gives it its first github_event, which is the
+// start's trigger (rule 11).
+func Issue(ctx workflow.Context) error {
+	info := workflow.GetInfo(ctx)
+	d := &driver{skeleton: mode.FromNamespace(info.Namespace) == mode.Skeleton, id: info.WorkflowExecution.ID}
+	ch := workflow.GetSignalChannel(ctx, "github_event")
+	var first Signal
+	ch.Receive(ctx, &first)
+	trig := first.event()
+	start := machine.Event{Kind: machine.KStart, Trigger: &trig, Delivery: first.Delivery, Sender: first.Sender,
+		Snapshot: machine.Snapshot{State: "open", Readiness: trig.Readiness}, Gate: trig.Gate}
+	// Skeleton: the snapshot comes from the trigger, with no ReadIssue (the stub has nothing real to read).
+	s := d.apply(ctx, machine.State{Issue: issueRef(d.id), Stage: machine.Start}, start)
+
+	for s.Stage != machine.Closed {
+		sel := workflow.NewSelector(ctx)
+		sel.AddReceive(ch, func(c workflow.ReceiveChannel, _ bool) {
+			var g Signal
+			c.Receive(ctx, &g)
+			s = d.apply(ctx, s, g.event())
+		})
+		if d.child != nil {
+			id := s.Child
+			sel.AddFuture(d.child, func(f workflow.Future) {
+				var r contracts.BuildResult
+				e := machine.Event{Kind: machine.KChildEnded, ChildID: id}
+				if err := f.Get(ctx, &r); err != nil {
+					var ce *temporal.CanceledError
+					if !errors.As(err, &ce) {
+						e.Fault = err.Error()
+					}
+				}
+				e.Result = r
+				d.child = nil
+				s = d.apply(ctx, s, e)
+			})
+		}
+		sel.Select(ctx)
+	}
+	return nil
+}
+
+func Register(w worker.Registry, a *activities.Activities) {
+	w.RegisterWorkflowWithOptions(Issue, workflow.RegisterOptions{Name: "Issue"})
+	a.Register(w)
+}
