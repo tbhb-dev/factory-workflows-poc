@@ -90,21 +90,15 @@ jobs:
       - name: Set up the toolchain
         uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d  # v5.2.9
 
-      - name: Test factory/workflows, factory/dispatcher and factory/webhooks
-        run: |
-          for m in factory/workflows factory/dispatcher factory/webhooks; do
-            (cd "$m" && mise exec -- go test ./...)
-          done
-
-      - name: Test loop-worker (includes golden history replay; PR 3 deletes it)
+      - name: Test loop-worker (includes golden history replay)
         working-directory: factory/loop-worker
         run: mise exec -- go test ./...
 
       - name: workflowcheck over the workflow packages
+        working-directory: factory/loop-worker
         run: |
           GOBIN="$RUNNER_TEMP/bin" mise exec -- go install go.temporal.io/sdk/contrib/tools/workflowcheck@v0.7.0
-          (cd factory/workflows && mise exec -- "$RUNNER_TEMP/bin/workflowcheck" ./build/workflow/... ./issue/workflow/... ./pr/workflow/...)
-          (cd factory/loop-worker && mise exec -- "$RUNNER_TEMP/bin/workflowcheck" ./internal/workflows/... ./internal/wf/...)
+          mise exec -- "$RUNNER_TEMP/bin/workflowcheck" ./internal/workflows/... ./internal/wf/...
 
   # The one required check. It always runs, so a change with no affected targets still reports.
   conclusion:

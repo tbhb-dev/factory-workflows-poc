@@ -19,9 +19,9 @@ while IFS= read -r f; do
   fi
 done < <(git diff --name-only "$base" HEAD)
 
-# An agent/ branch never edits the Bazel and toolchain pins. (.github/ and tools/ are open to agents: the operator ruled so on 2026-12-12.)
-if [[ $head_ref == agent/* ]] && git diff --name-only "$base" HEAD | grep -Eq '^(MODULE\.bazel|\.bazelrc|\.bazelversion|mise\.toml)'; then
-  echo "::error::an agent/ branch may not change MODULE.bazel, .bazelrc, .bazelversion or mise.toml"; rc=1
+# An agent/ branch never edits CI, tools or runner pins. A changed runs-on could put a job on a host the spike must not use.
+if [[ $head_ref == agent/* ]] && git diff --name-only "$base" HEAD | grep -Eq '^(\.github/|tools/|MODULE\.bazel|\.bazelrc|\.bazelversion|mise\.toml)'; then
+  echo "::error::an agent/ branch may not change .github/, tools/, MODULE.bazel, .bazelrc, .bazelversion or mise.toml"; rc=1
 fi
 
 # gofmt on changed Go files, and a Python compile check on changed Python files.
