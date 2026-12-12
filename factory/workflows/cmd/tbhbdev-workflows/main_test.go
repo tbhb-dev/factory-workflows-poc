@@ -12,6 +12,7 @@ import (
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/testsuite"
 	"go.temporal.io/sdk/worker"
+	"go.temporal.io/sdk/workflow"
 
 	bactivities "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/build/activities"
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/ownership"
@@ -117,4 +118,15 @@ func TestAdmissionOnRealEngine(t *testing.T) {
 			t.Errorf("RecordOwnership owners = %v, want one record", got)
 		}
 	})
+}
+
+func TestWorkerOptionsVersioning(t *testing.T) {
+	if o := workerOptions("d", ""); o.DeploymentOptions.UseVersioning {
+		t.Error("no build id must run unversioned")
+	}
+	o := workerOptions("d", "b-0123456789ab")
+	v := o.DeploymentOptions
+	if !v.UseVersioning || v.Version.DeploymentName != "d" || v.Version.BuildID != "b-0123456789ab" || v.DefaultVersioningBehavior != workflow.VersioningBehaviorPinned {
+		t.Errorf("%+v", v)
+	}
 }

@@ -10,10 +10,12 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"syscall"
 
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/worker"
+	"go.temporal.io/sdk/workflow"
 
 	bactivities "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/build/activities"
 	bworkflow "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/build/workflow"
@@ -36,10 +38,33 @@ func register(w worker.Registry, ia *iactivities.Activities, ba *bactivities.Act
 	w.RegisterActivityWithOptions(eng.Decide, activity.RegisterOptions{Name: policy.DecideName})
 }
 
+// workerOptions turns on worker deployment versioning when there is a build id (SPIKE_BUILD_ID, b-<sha12>): a
+// workflow stays pinned to the build it started on, and new ones start on the deployment's current version.
+// Without a build id the worker is unversioned, as before.
+func workerOptions(deployment, build string) worker.Options {
+	if build == "" {
+		return worker.Options{}
+	}
+	return worker.Options{DeploymentOptions: worker.DeploymentOptions{
+		UseVersioning:             true,
+		Version:                   worker.WorkerDeploymentVersion{DeploymentName: deployment, BuildID: build},
+		DefaultVersioningBehavior: workflow.VersioningBehaviorPinned,
+	}}
+}
+
+func env(name, def string) string {
+	if v := os.Getenv(name); v != "" {
+		return v
+	}
+	return def
+}
+
 func main() {
-	addr := flag.String("addr", "localhost:7233", "Temporal frontend")
+	addr := flag.String("addr", env("TEMPORAL_ADDRESS", "localhost:7233"), "Temporal frontend (default $TEMPORAL_ADDRESS)")
 	ns := flag.String("namespace", "default", "Temporal namespace; one ending in -live is live mode, any other is skeleton")
+	deployment := flag.String("deployment", env("SPIKE_DEPLOYMENT", "tbhbdev-workflows"), "worker deployment name, used with $SPIKE_BUILD_ID")
 	flag.Parse()
+	build := os.Getenv("SPIKE_BUILD_ID")
 	c, err := client.Dial(client.Options{HostPort: *addr, Namespace: *ns})
 	if err != nil {
 		log.Fatal(err)
@@ -58,7 +83,7 @@ func main() {
 	var ws []worker.Worker
 	for _, q := range []string{queues.Workflows, queues.WorkflowsAPI, queues.WorkflowsGitHub, queues.WorkflowsRuns,
 		queues.WorkflowsChecks, queues.WorkflowsPolicy, queues.WorkflowsStart, queues.WorkflowsEvents} {
-		w := worker.New(c, q, worker.Options{})
+		w := worker.New(c, q, workerOptions(*deployment, build))
 		register(w, ia, ba, pa, eng)
 		if gh != nil {
 			w.RegisterActivityWithOptions(gh.ReadIssue, activity.RegisterOptions{Name: github.ReadIssueName})
@@ -69,8 +94,9 @@ func main() {
 		}
 		ws = append(ws, w)
 	}
+	log.Printf("workers started on %d queues; deployment %q, build %q (empty: unversioned)", len(ws), *deployment, build)
 	stop := make(chan os.Signal, 1)
-	signal.Notify(stop, os.Interrupt)
+	signal.Notify(stop, os.Interrupt, syscall.SIGTERM) // the deploy scripts stop a worker with TERM
 	<-stop
 	for _, w := range ws {
 		w.Stop()
