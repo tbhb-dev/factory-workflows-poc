@@ -60,6 +60,27 @@ wait_pollers() { # build id: the build's workflow task queue lists pollers (a ve
   done
   return 1
 }
+wait_serving() { # dispatcher-log-offset: both processes are up, the edge accepts connections and the
+  # dispatcher has logged "serving" (its JetStream subscription exists) since this start. A process that exited fails at once.
+  local port=${SPIKE_WEBHOOK_PORT:-47650} edge=0 disp=0
+  for _ in $(seq 40); do
+    alive_pid "$S/run/edge.pid" && alive_pid "$S/run/dispatcher.pid" || return 1
+    (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null && edge=1
+    tail -c "+$(($1 + 1))" "$S/logs/dispatcher.log" 2>/dev/null | grep -q 'INFO serving' && disp=1
+    [ $edge = 1 ] && [ $disp = 1 ] && return 0
+    sleep 1
+  done
+  return 1
+}
+restore_old() { # old-id: stop the new build, start OLD's instances again (nothing was made current)
+  local old=$1
+  for i in $INSTANCES; do stop_pid "$S/run/$i.pid"; done
+  if [ -n "$old" ] && has_build "$old"; then
+    stop_pid "$S/run/drain-workflows-$old.pid"
+    for i in $INSTANCES; do start_inst "$i" "$old"; done
+    log "restored $old (nothing was made current)"
+  fi
+}
 
 # cutover NEW_ID: make NEW_ID the current build. Used for a deploy and, with the previous id, for a rollback.
 cutover() {
@@ -77,6 +98,8 @@ cutover() {
   else stop_pid "$S/run/workflows.pid"; fi
   # The edge and the dispatcher are not versioned; they restart on the new build (the edge's port is freed first).
   for i in edge dispatcher; do stop_pid "$S/run/$i.pid"; done
+  local doff
+  doff=$(wc -c <"$S/logs/dispatcher.log" 2>/dev/null || echo 0)
   for i in $INSTANCES; do start_inst "$i" "$new"; done
   # Processes of the loop-worker deploy (worker.pid, drain-edge-*, drain-worker-*) are not touched. Nothing starts them again.
   for p in "$S"/run/worker.pid "$S"/run/drain-edge-*.pid "$S"/run/drain-worker-*.pid; do
@@ -84,16 +107,14 @@ cutover() {
   done
   if ! wait_pollers "$new"; then
     log "build $new never registered pollers; stopping it"
-    for i in $INSTANCES; do stop_pid "$S/run/$i.pid"; done
-    if [ -n "$old" ] && has_build "$old"; then
-      stop_pid "$S/run/drain-workflows-$old.pid"
-      for i in $INSTANCES; do start_inst "$i" "$old"; done
-      log "restored $old (nothing was made current)"
-    fi
-    return 1
+    restore_old "$old"; return 1
+  fi
+  if ! wait_serving "$doff"; then
+    log "build $new: the webhook listener or the dispatcher subscription did not come up; stopping it"
+    restore_old "$old"; return 1
   fi
   tcli worker deployment set-current-version --deployment-name "$DEPLOYMENT" --build-id "$new" --yes >>"$S/logs/deploy.log" 2>&1 ||
-    { log "set-current-version $new failed: $new is running, deploy/current still says ${old:-nothing}; rerun rollback.sh or deploy.sh"; return 1; }
+    { log "set-current-version $new failed; stopping it"; restore_old "$old"; return 1; }
   [ -n "$old" ] && [ "$old" != "$new" ] && echo "$old" >"$D/previous"
   echo "$new" >"$D/current"
   log "current build is now $new (previous ${old:-none})"
