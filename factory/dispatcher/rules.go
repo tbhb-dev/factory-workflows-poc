@@ -84,15 +84,21 @@ var (
 )
 
 type Dispatcher struct {
-	Rules   []Rule
-	Backend signals.Backend
-	Parks   ParkStore
-	Log     *slog.Logger
+	Rules []Rule
+	// TodoStatusID is the Status ID of Todo on the Work project. routing.md says only that the new status ID
+	// "matches Todo", so the value is configuration, not a constant.
+	TodoStatusID string
+	Backend      signals.Backend
+	Parks        ParkStore
+	Log          *slog.Logger
 }
 
 // Route runs every matching rule. It returns an error only for a pending (transient) outcome,
 // after which the caller redelivers the whole event.
 func (d *Dispatcher) Route(ctx context.Context, e Event) error {
+	if !d.mapStatus(&e) {
+		return nil
+	}
 	var pending []error
 	for _, r := range d.Rules {
 		if !r.matches(e) {
@@ -139,4 +145,19 @@ func (d *Dispatcher) park(e Event, r Rule, err error) {
 	if perr := d.Parks.Put(ParkRecord{Delivery: e.Delivery, Rule: r.Name, Kind: e.Kind, Error: err.Error()}); perr != nil {
 		d.Log.Error("park write failed", "err", perr)
 	}
+}
+
+// mapStatus is the routing map's two `status_changed` rows. A move to Todo goes on as the factory event
+// issue_marked_todo, which it names in Fields["factory_event"]. Any other Status change is the drop own_output:
+// only Todo requests work. It returns false for a drop.
+func (d *Dispatcher) mapStatus(e *Event) bool {
+	if e.Kind != "issues" || e.Action != "status_changed" {
+		return true
+	}
+	if d.TodoStatusID == "" || e.Fields["status_id"] != d.TodoStatusID {
+		d.Log.Info("dropped", "reason", "own_output", "delivery", e.Delivery, "status_id", e.Fields["status_id"])
+		return false
+	}
+	e.Fields["factory_event"] = "issue_marked_todo"
+	return true
 }
