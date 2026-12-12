@@ -6,6 +6,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -22,7 +25,6 @@ import (
 	"github.com/tbhb-dev/pr-workflow-spike/factory/loop-worker/internal/config"
 	"github.com/tbhb-dev/pr-workflow-spike/factory/loop-worker/internal/events"
 	"github.com/tbhb-dev/pr-workflow-spike/factory/loop-worker/internal/launcher"
-	"github.com/tbhb-dev/pr-workflow-spike/factory/loop-worker/internal/webhook"
 	"github.com/tbhb-dev/pr-workflow-spike/factory/loop-worker/internal/wf"
 	"github.com/tbhb-dev/pr-workflow-spike/factory/loop-worker/internal/workflows"
 )
@@ -124,7 +126,7 @@ func send(ctx context.Context, args []string) error {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, *url, bytes.NewReader(body))
 	req.Header.Set("X-GitHub-Event", *event)
 	req.Header.Set("X-GitHub-Delivery", *id)
-	req.Header.Set("X-Hub-Signature-256", webhook.Sign([]byte(strings.TrimSpace(string(secret))), body))
+	req.Header.Set("X-Hub-Signature-256", sign([]byte(strings.TrimSpace(string(secret))), body))
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -198,4 +200,11 @@ func applied(ctx context.Context, args []string) error {
 		fmt.Println(n)
 	}
 	return nil
+}
+
+// sign makes the X-Hub-Signature-256 value for a body. The receiver is factory/webhooks.
+func sign(secret, body []byte) string {
+	m := hmac.New(sha256.New, secret)
+	m.Write(body)
+	return "sha256=" + hex.EncodeToString(m.Sum(nil))
 }
