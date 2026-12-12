@@ -25,6 +25,8 @@ import (
 
 // Signal is the dispatcher's github_event payload. The dispatcher doesn't send Readiness yet: the driver
 // reads it from Fields["readiness"] ("Ready" or "removed"). See the PR's open questions.
+// Status is the same kind of stand-in until ReadIssue returns the Status ID: a status_changed, which the
+// dispatcher forwards only for a move to Todo, or Fields["todo"] == "true", means the issue has Todo.
 type Signal struct {
 	Delivery, Kind, Action, Sender string
 	Fields                         map[string]string
@@ -37,6 +39,8 @@ func (g Signal) event() machine.Event {
 }
 
 type driver struct {
+	todo     bool // Todo, as the last signal showed it (rule 19's read, until ReadIssue has the Status)
+	ready    bool // Readiness is Ready, the same way
 	skeleton bool
 	id       string
 	child    workflow.ChildWorkflowFuture
@@ -101,6 +105,22 @@ func (d *driver) request(gate string, e machine.Event) policy.Request {
 func (d *driver) ref() string {
 	r := issueRef(d.id)
 	return fmt.Sprintf("%s/%s#%d", r.Owner, r.Repo, r.N)
+}
+
+// snapshot is the stand-in for ReadIssue: what the signals have shown of Todo and Readiness so far.
+func (d *driver) snapshot(g Signal) machine.Snapshot {
+	d.todo = d.todo || g.Action == "status_changed" || g.Fields["todo"] == "true"
+	switch g.Fields["readiness"] {
+	case "Ready":
+		d.ready = true
+	case "removed":
+		d.ready = false
+	}
+	snap := machine.Snapshot{State: "open", Todo: d.todo}
+	if d.ready {
+		snap.Readiness = "Ready"
+	}
+	return snap
 }
 
 func (d *driver) apply(ctx workflow.Context, s machine.State, e machine.Event) machine.State {
@@ -179,7 +199,7 @@ func Issue(ctx workflow.Context) error {
 	ch.Receive(ctx, &first)
 	trig := first.event()
 	start := machine.Event{Kind: machine.KStart, Trigger: &trig, Delivery: first.Delivery, Sender: first.Sender,
-		Snapshot: machine.Snapshot{State: "open", Readiness: trig.Readiness}, Gate: trig.Gate}
+		Snapshot: d.snapshot(first), Gate: trig.Gate}
 	// Skeleton: the snapshot comes from the trigger, with no ReadIssue (the stub has nothing real to read).
 	s := d.apply(ctx, machine.State{Issue: issueRef(d.id), Stage: machine.Start}, start)
 
@@ -188,7 +208,9 @@ func Issue(ctx workflow.Context) error {
 		sel.AddReceive(ch, func(c workflow.ReceiveChannel, _ bool) {
 			var g Signal
 			c.Receive(ctx, &g)
-			s = d.apply(ctx, s, g.event())
+			e := g.event()
+			e.Snapshot = d.snapshot(g)
+			s = d.apply(ctx, s, e)
 		})
 		if d.child != nil {
 			id := s.Child
