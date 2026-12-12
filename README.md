@@ -14,8 +14,8 @@ It is public so that GitHub Actions minutes are free. Everything in it is Apache
 
 | Path | What |
 |---|---|
-| `factory/slug` | a small Go module with a Bazel library and test |
-| `factory/wordcount` | a small Python package with a Bazel library and test |
+| `factory/` | the factory's own components: dispatcher, workflows, loop-worker, spike-cli |
+| `products/` | the shapes the factory builds and changes: slug, wordcount, the csv_*, ini_* and stk_* stacks |
 | `tools/preflight.sh`, `tools/affected-targets.sh` | the fast preflight and the affected-target selection that CI runs |
 | `.github/workflows/ci.yml` | CI on `pull_request` and `merge_group`, with one aggregate `conclusion` check |
 | `docs/standards` | the few rules the preflight enforces |

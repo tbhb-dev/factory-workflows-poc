@@ -7,7 +7,7 @@ py_library(
     name = "csv_check",
     srcs = glob(["src/csv_check/*.py"]),
     imports = ["src"],
-    deps = ["//factory/csv_read"],
+    deps = ["//products/csv_read"],
     visibility = ["//visibility:public"],
 )
 
@@ -16,5 +16,5 @@ py_test(
     size = "small",
     srcs = ["tests/test_checks.py"],
     main = "tests/test_checks.py",
-    deps = [":csv_check", "//factory/csv_read"],
+    deps = [":csv_check", "//products/csv_read"],
 )

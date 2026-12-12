@@ -6,7 +6,7 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "slug",
     srcs = ["slug.go"],
-    importpath = "github.com/tbhb-dev/pr-workflow-spike/factory/slug",
+    importpath = "github.com/tbhb-dev/pr-workflow-spike/products/slug",
     visibility = ["//visibility:public"],
 )
 
