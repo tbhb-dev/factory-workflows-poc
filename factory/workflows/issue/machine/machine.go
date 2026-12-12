@@ -5,6 +5,7 @@ package machine
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/contracts"
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/ids"
@@ -141,25 +142,11 @@ var later = []struct {
 func laterRows() []machine.Row[Stage, Kind, Effect] {
 	var rows []machine.Row[Stage, Kind, Effect]
 	for _, l := range later {
-		for _, id := range splitIDs(l.ids) {
+		for _, id := range strings.Fields(l.ids) {
 			rows = append(rows, machine.Row[Stage, Kind, Effect]{ID: id, From: l.from, Event: l.event, Guard: "later"})
 		}
 	}
 	return rows
-}
-
-func splitIDs(s string) []string {
-	var out []string
-	cur := ""
-	for _, r := range s + " " {
-		if r == ' ' {
-			out = append(out, cur)
-			cur = ""
-		} else {
-			cur += string(r)
-		}
-	}
-	return out
 }
 
 // incidentRows are the rows rule 4 lets run under hold incident.

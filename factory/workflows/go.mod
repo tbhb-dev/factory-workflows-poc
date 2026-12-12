@@ -2,10 +2,13 @@ module github.com/tbhb-dev/pr-workflow-spike/factory/workflows
 
 go 1.27.3
 
-require go.temporal.io/sdk v1.52.0
+require (
+	github.com/cedar-policy/cedar-go v1.9.4
+	github.com/stretchr/testify v1.10.0
+	go.temporal.io/sdk v1.52.0
+)
 
 require (
-	github.com/cedar-policy/cedar-go v1.9.4 // indirect
 	github.com/davecgh/go-spew v1.1.1 // indirect
 	github.com/facebookgo/clock v0.0.0-20150410010913-600d898af40a // indirect
 	github.com/go-json-experiment/json v1.27.2 // indirect
@@ -19,7 +22,6 @@ require (
 	github.com/pmezard/go-difflib v1.0.0 // indirect
 	github.com/robfig/cron v1.2.0 // indirect
 	github.com/stretchr/objx v0.5.2 // indirect
-	github.com/stretchr/testify v1.10.0 // indirect
 	go.temporal.io/api v1.64.3 // indirect
 	golang.org/x/exp v0.0.0-20240325151524-a685a6edb6d8 // indirect
 	golang.org/x/net v0.58.0 // indirect
