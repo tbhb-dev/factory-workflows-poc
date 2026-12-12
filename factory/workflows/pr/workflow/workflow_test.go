@@ -11,7 +11,11 @@ import (
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/testsuite"
 
+	bactivities "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/build/activities"
+	bworkflow "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/build/workflow"
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/ownership"
+	iactivities "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/issue/activities"
+	iworkflow "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/issue/workflow"
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/pr/activities"
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/pr/workflow"
 )
@@ -104,4 +108,13 @@ func TestWorkflow(t *testing.T) {
 			t.Errorf("RecordOwnership owners = %v, want one record", got)
 		}
 	})
+}
+
+// TestWorkerRegistration registers every entity as the worker main does; a duplicate activity name panics.
+func TestWorkerRegistration(t *testing.T) {
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+	iworkflow.Register(env, iactivities.New())
+	bworkflow.Register(env, bactivities.New())
+	workflow.Register(env, activities.New())
 }

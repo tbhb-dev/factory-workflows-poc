@@ -18,14 +18,14 @@ const RenovateBot = "tbhb-dev-renovate[bot]"
 
 // OnlyNames are the activities of pr/activities.md that no other entity registers. DecideName is the PR
 // stub's own Decide: the issue's stub already holds the name "Decide" on the worker, and slice e replaces both.
-var OnlyNames = []string{"ReadPR", "ClassifyEjection", "RequestApproval", "AddLabel", "RemoveLabel", "CommentOnPR",
-	"PostTier0Approval", "PostApproval", "EnqueuePR", "RerunChecks", "ClosePR"}
+var OnlyNames = []string{"ClassifyEjection", "RequestApproval", "AddLabel", "RemoveLabel", "CommentOnPR",
+	"PostTier0Approval", "PostApproval", "EnqueuePR", "RerunChecks"}
 
 const DecideName = "DecidePR"
 
-// SharedNames are the activities that the issue's stubs register too. The test env registers them here;
+// SharedNames are the activities that the issue's or the build's stubs register too. The test env registers them here;
 // the worker main leaves them to the issue's Activities.
-var SharedNames = []string{"ReadOwnership", "RecordOwnership", "TransferOwnership", "SignalWithStart", "RecordEvent",
+var SharedNames = []string{"ReadPR", "ClosePR", "ReadOwnership", "RecordOwnership", "TransferOwnership", "SignalWithStart", "RecordEvent",
 	"LaunchRun", "AwaitRun", "CheckRunOutput"}
 
 // Classes the tests count. Nothing here leaves the process.
