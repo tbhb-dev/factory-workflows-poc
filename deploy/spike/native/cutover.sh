@@ -7,7 +7,7 @@
 # replace keep polling, worker-only ("drainers"), so workflows pinned to that build finish on it.
 S=$SPIKE_STATE_DIR; D=$S/deploy; B=$S/builds
 DEPLOYMENT=${SPIKE_DEPLOYMENT:-spike-loop}
-TADDR=${TEMPORAL_ADDRESS:-127.0.0.1:7233}
+TADDR=${TEMPORAL_ADDRESS:-127.0.0.1:${SPIKE_TEMPORAL_PORT:-7233}}
 mkdir -p "$D" "$B" "$S/run" "$S/logs"
 
 tcli() { (cd "$S" && temporal --address "$TADDR" "$@"); }  # the mise shim resolves its version from $S/mise.toml
@@ -33,7 +33,7 @@ bin_of() { # build id -> binary ("" or "unversioned" is the binary that predates
 }
 inst_args() { # instance -> serve arguments (the same as services.sh)
   case $1 in
-  edge) echo "--instance edge --host spikehost-a --class default --max-runs 3 --webhook --nats --worker --ui --agent-api --webhook-addr 127.0.0.1:47650 --ui-addr 127.0.0.1:8090" ;;
+  edge) echo "--instance edge --host spikehost-a --class default --max-runs 3 --webhook --nats --worker --ui --agent-api --webhook-addr 127.0.0.1:$SPIKE_WEBHOOK_PORT --ui-addr 127.0.0.1:$SPIKE_UI_PORT" ;;
   worker) echo "--instance worker --host spikehost-b --class default --worker" ;;
   esac
 }
