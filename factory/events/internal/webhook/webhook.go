@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright Tony Burns
+
 // Package webhook is the GitHub receiver. It serves POST /webhooks/github (and /github, the path the App is
 // configured with) and nothing else: verify the HMAC, drop other repositories, publish the verified body
 // unchanged as an envelope.
