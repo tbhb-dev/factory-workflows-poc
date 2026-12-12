@@ -3,7 +3,11 @@
 
 package policy
 
-import "context"
+import (
+	"context"
+	"fmt"
+	"strings"
+)
 
 type Outcome string
 
@@ -13,10 +17,22 @@ const (
 	Deny  Outcome = "deny"
 )
 
-// Action is one constant per action in the policy vocabulary; the vocabulary is not in the brief.
+// Action names an action in the policy vocabulary; the constants are in contexts.go.
 type Action string
 
 type Ref struct{ Type, ID string }
+
+// MarshalText writes "Type:ID", so a Ref can key the Attrs map in JSON.
+func (r Ref) MarshalText() ([]byte, error) { return []byte(r.Type + ":" + r.ID), nil }
+
+func (r *Ref) UnmarshalText(b []byte) error {
+	t, id, ok := strings.Cut(string(b), ":")
+	if !ok {
+		return fmt.Errorf("policy: ref %q has no type", b)
+	}
+	r.Type, r.ID = t, id
+	return nil
+}
 
 type Reason struct{ ID, Text string }
 

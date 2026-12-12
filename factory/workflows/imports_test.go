@@ -45,8 +45,11 @@ func allowed(pkg, imp string) bool {
 	}
 	rel, isModule := strings.CutPrefix(imp, module+"/")
 	if !isModule {
-		// third-party: only the policy engine (cedar-go) and entity workflow/activities (Temporal) may use it.
+		// third-party: only the policy engine (cedar-go), cmd (Temporal client) and entity workflow/activities (Temporal) may use it.
 		if pkg == "internal/policy/engine" {
+			return true
+		}
+		if strings.HasPrefix(pkg, "cmd/") { // the worker main dials the Temporal client
 			return true
 		}
 		for _, e := range entities {
@@ -58,6 +61,9 @@ func allowed(pkg, imp string) bool {
 	}
 	if slices.Contains(stdOnly, pkg) {
 		return false
+	}
+	if rel == "policy" { // the embedded policy files
+		return pkg == "internal/policy/engine"
 	}
 	if rel == "internal/policy/engine" {
 		return strings.HasPrefix(pkg, "cmd/")
@@ -76,7 +82,8 @@ func allowed(pkg, imp string) bool {
 	if strings.HasPrefix(rel, "internal/") {
 		// shared package: may import other shared packages; only a client may import a client.
 		if slices.ContainsFunc(sharedClients, func(c string) bool { return rel == c+"/client" }) {
-			return slices.ContainsFunc(sharedClients, func(c string) bool { return pkg == c+"/client" })
+			// the design also lets the worker main import a client
+			return strings.HasPrefix(pkg, "cmd/") || slices.ContainsFunc(sharedClients, func(c string) bool { return pkg == c+"/client" })
 		}
 		return true
 	}

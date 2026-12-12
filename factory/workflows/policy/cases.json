@@ -1,0 +1,653 @@
+[
+ {
+  "name": "renovate_in_bot_share_admitted",
+  "principal": "Workflow:pr",
+  "action": "AdmitPR",
+  "resource": "PR:o/r#1",
+  "attrs": [
+   {
+    "ref": "PR:o/r#1",
+    "attrs": {
+     "author": "tbhb-dev-renovate[bot]",
+     "author_kind": "bot",
+     "maker_family": "unknown"
+    }
+   }
+  ],
+  "context": {
+   "canary": {
+    "bucket": 3,
+    "share": 0,
+    "bot_share": 10
+   },
+   "pr": {
+    "head": "h1",
+    "ci": "green",
+    "draft": false,
+    "has_owner": false,
+    "labels": [],
+    "path_classes": []
+   }
+  },
+  "want": "allow",
+  "reason": "admit-pr-renovate"
+ },
+ {
+  "name": "renovate_outside_bot_share_denied",
+  "principal": "Workflow:pr",
+  "action": "AdmitPR",
+  "resource": "PR:o/r#1",
+  "attrs": [
+   {
+    "ref": "PR:o/r#1",
+    "attrs": {
+     "author": "tbhb-dev-renovate[bot]",
+     "author_kind": "bot",
+     "maker_family": "unknown"
+    }
+   }
+  ],
+  "context": {
+   "canary": {
+    "bucket": 30,
+    "share": 0,
+    "bot_share": 10
+   },
+   "pr": {
+    "head": "h1",
+    "ci": "green",
+    "draft": false,
+    "has_owner": false,
+    "labels": [],
+    "path_classes": []
+   }
+  },
+  "want": "deny"
+ },
+ {
+  "name": "opt_out_label_forbids_admission",
+  "principal": "Workflow:pr",
+  "action": "AdmitPR",
+  "resource": "PR:o/r#1",
+  "attrs": [
+   {
+    "ref": "PR:o/r#1",
+    "attrs": {
+     "author": "tbhb-dev-renovate[bot]",
+     "author_kind": "bot",
+     "maker_family": "unknown"
+    }
+   }
+  ],
+  "context": {
+   "canary": {
+    "bucket": 3,
+    "share": 0,
+    "bot_share": 10
+   },
+   "pr": {
+    "head": "h1",
+    "ci": "green",
+    "draft": false,
+    "has_owner": false,
+    "labels": [
+     "skip_workflow"
+    ],
+    "path_classes": []
+   }
+  },
+  "want": "deny",
+  "reason": "pr-opt-out"
+ },
+ {
+  "name": "agent_pr_by_share",
+  "principal": "Workflow:pr",
+  "action": "AdmitPR",
+  "resource": "PR:o/r#1",
+  "attrs": [
+   {
+    "ref": "PR:o/r#1",
+    "attrs": {
+     "author": "a",
+     "author_kind": "agent",
+     "maker_family": "x"
+    }
+   }
+  ],
+  "context": {
+   "canary": {
+    "bucket": 3,
+    "share": 50,
+    "bot_share": 0
+   },
+   "pr": {
+    "head": "h1",
+    "ci": "green",
+    "draft": false,
+    "has_owner": false,
+    "labels": [],
+    "path_classes": []
+   }
+  },
+  "want": "allow",
+  "reason": "admit-pr-by-share"
+ },
+ {
+  "name": "renovate_lockfile_gets_tier_0",
+  "principal": "Workflow:pr",
+  "action": "ReviewPR",
+  "resource": "PR:o/r#1",
+  "attrs": [
+   {
+    "ref": "PR:o/r#1",
+    "attrs": {
+     "author": "tbhb-dev-renovate[bot]",
+     "author_kind": "bot",
+     "maker_family": "unknown"
+    }
+   }
+  ],
+  "context": {
+   "pr": {
+    "head": "h1",
+    "ci": "green",
+    "draft": false,
+    "has_owner": false,
+    "labels": [],
+    "path_classes": []
+   }
+  },
+  "want": "allow",
+  "changed": [
+   "go.sum",
+   "MODULE.bazel.lock"
+  ],
+  "tier": 0
+ },
+ {
+  "name": "renovate_lockfile_and_other_gets_tier_1",
+  "principal": "Workflow:pr",
+  "action": "ReviewPR",
+  "resource": "PR:o/r#1",
+  "attrs": [
+   {
+    "ref": "PR:o/r#1",
+    "attrs": {
+     "author": "tbhb-dev-renovate[bot]",
+     "author_kind": "bot",
+     "maker_family": "unknown"
+    }
+   }
+  ],
+  "context": {
+   "pr": {
+    "head": "h1",
+    "ci": "green",
+    "draft": false,
+    "has_owner": false,
+    "labels": [],
+    "path_classes": []
+   }
+  },
+  "want": "allow",
+  "changed": [
+   "go.sum",
+   "a.txt"
+  ],
+  "tier": 1
+ },
+ {
+  "name": "agent_pr_gets_tier_1",
+  "principal": "Workflow:pr",
+  "action": "ReviewPR",
+  "resource": "PR:o/r#1",
+  "attrs": [
+   {
+    "ref": "PR:o/r#1",
+    "attrs": {
+     "author": "a",
+     "author_kind": "agent",
+     "maker_family": "x"
+    }
+   }
+  ],
+  "context": {
+   "pr": {
+    "head": "h1",
+    "ci": "green",
+    "draft": false,
+    "has_owner": false,
+    "labels": [],
+    "path_classes": []
+   }
+  },
+  "want": "allow",
+  "changed": [
+   "go.sum"
+  ],
+  "tier": 1
+ },
+ {
+  "name": "renovate_no_files_gets_tier_1",
+  "principal": "Workflow:pr",
+  "action": "ReviewPR",
+  "resource": "PR:o/r#1",
+  "attrs": [
+   {
+    "ref": "PR:o/r#1",
+    "attrs": {
+     "author": "tbhb-dev-renovate[bot]",
+     "author_kind": "bot",
+     "maker_family": "unknown"
+    }
+   }
+  ],
+  "context": {
+   "pr": {
+    "head": "h1",
+    "ci": "green",
+    "draft": false,
+    "has_owner": false,
+    "labels": [],
+    "path_classes": []
+   }
+  },
+  "want": "allow",
+  "changed": [],
+  "tier": 1
+ },
+ {
+  "name": "tier_0_merges_a_lockfile_pr",
+  "principal": "Workflow:pr",
+  "action": "MergePR",
+  "resource": "PR:o/r#1",
+  "attrs": [
+   {
+    "ref": "PR:o/r#1",
+    "attrs": {
+     "author": "tbhb-dev-renovate[bot]",
+     "author_kind": "bot",
+     "maker_family": "unknown"
+    }
+   }
+  ],
+  "context": {
+   "pr": {
+    "head": "h1",
+    "ci": "green",
+    "draft": false,
+    "has_owner": false,
+    "labels": [],
+    "path_classes": []
+   },
+   "verdict": "GO",
+   "judged_head": "h1",
+   "approved_at_head": true,
+   "review_tier_used": 0,
+   "policy_change": "none"
+  },
+  "want": "allow",
+  "changed": [
+   "go.sum"
+  ],
+  "reason": "merge-tier-0"
+ },
+ {
+  "name": "tier_0_never_protected_policy_path",
+  "principal": "Workflow:pr",
+  "action": "MergePR",
+  "resource": "PR:o/r#1",
+  "attrs": [
+   {
+    "ref": "PR:o/r#1",
+    "attrs": {
+     "author": "tbhb-dev-renovate[bot]",
+     "author_kind": "bot",
+     "maker_family": "unknown"
+    }
+   }
+  ],
+  "context": {
+   "pr": {
+    "head": "h1",
+    "ci": "green",
+    "draft": false,
+    "has_owner": false,
+    "labels": [],
+    "path_classes": []
+   },
+   "verdict": "GO",
+   "judged_head": "h1",
+   "approved_at_head": true,
+   "review_tier_used": 0,
+   "policy_change": "none"
+  },
+  "want": "deny",
+  "changed": [
+   "go.sum",
+   "factory/workflows/policy/pr.cedar"
+  ],
+  "reason": "tier-0-never-protected"
+ },
+ {
+  "name": "widening_merge_asks_operator",
+  "principal": "Workflow:pr",
+  "action": "MergePR",
+  "resource": "PR:o/r#1",
+  "attrs": [
+   {
+    "ref": "PR:o/r#1",
+    "attrs": {
+     "author": "a",
+     "author_kind": "agent",
+     "maker_family": "x"
+    }
+   }
+  ],
+  "context": {
+   "pr": {
+    "head": "h1",
+    "ci": "green",
+    "draft": false,
+    "has_owner": false,
+    "labels": [],
+    "path_classes": []
+   },
+   "verdict": "GO",
+   "judged_head": "h1",
+   "approved_at_head": true,
+   "review_tier_used": 1,
+   "policy_change": "widens"
+  },
+  "want": "ask"
+ },
+ {
+  "name": "widening_merge_allowed_with_operator",
+  "principal": "Workflow:pr",
+  "action": "MergePR",
+  "resource": "PR:o/r#1",
+  "attrs": [
+   {
+    "ref": "PR:o/r#1",
+    "attrs": {
+     "author": "a",
+     "author_kind": "agent",
+     "maker_family": "x"
+    }
+   }
+  ],
+  "context": {
+   "pr": {
+    "head": "h1",
+    "ci": "green",
+    "draft": false,
+    "has_owner": false,
+    "labels": [],
+    "path_classes": []
+   },
+   "verdict": "GO",
+   "judged_head": "h1",
+   "approved_at_head": true,
+   "review_tier_used": 1,
+   "policy_change": "widens"
+  },
+  "want": "allow",
+  "approvers": [
+   "tbhb"
+  ]
+ },
+ {
+  "name": "merge_moved_head_denied",
+  "principal": "Workflow:pr",
+  "action": "MergePR",
+  "resource": "PR:o/r#1",
+  "attrs": [
+   {
+    "ref": "PR:o/r#1",
+    "attrs": {
+     "author": "a",
+     "author_kind": "agent",
+     "maker_family": "x"
+    }
+   }
+  ],
+  "context": {
+   "pr": {
+    "head": "h1",
+    "ci": "green",
+    "draft": false,
+    "has_owner": false,
+    "labels": [],
+    "path_classes": []
+   },
+   "verdict": "GO",
+   "judged_head": "old",
+   "approved_at_head": true,
+   "review_tier_used": 1,
+   "policy_change": "none"
+  },
+  "want": "deny"
+ },
+ {
+  "name": "operator_can_hold",
+  "principal": "Person:tbhb",
+  "action": "HoldWork",
+  "resource": "PR:o/r#1",
+  "attrs": [
+   {
+    "ref": "PR:o/r#1",
+    "attrs": {
+     "author": "a",
+     "author_kind": "agent",
+     "maker_family": "x"
+    }
+   }
+  ],
+  "context": {},
+  "want": "allow"
+ },
+ {
+  "name": "other_person_cannot_hold",
+  "principal": "Person:ann",
+  "action": "HoldWork",
+  "resource": "PR:o/r#1",
+  "attrs": [
+   {
+    "ref": "PR:o/r#1",
+    "attrs": {
+     "author": "a",
+     "author_kind": "agent",
+     "maker_family": "x"
+    }
+   }
+  ],
+  "context": {},
+  "want": "deny"
+ },
+ {
+  "name": "initiative_close_asks_operator",
+  "principal": "Workflow:issue",
+  "action": "CloseIssue",
+  "resource": "Issue:o/r#2",
+  "attrs": [
+   {
+    "ref": "Issue:o/r#2",
+    "attrs": {
+     "type": "Initiative"
+    }
+   }
+  ],
+  "context": {
+   "close_reason": "completed",
+   "closure_result": "pass",
+   "assessment_current": false
+  },
+  "want": "ask"
+ },
+ {
+  "name": "initiative_close_with_operator",
+  "principal": "Workflow:issue",
+  "action": "CloseIssue",
+  "resource": "Issue:o/r#2",
+  "attrs": [
+   {
+    "ref": "Issue:o/r#2",
+    "attrs": {
+     "type": "Initiative"
+    }
+   }
+  ],
+  "context": {
+   "close_reason": "completed",
+   "closure_result": "pass",
+   "assessment_current": false
+  },
+  "want": "allow",
+  "approvers": [
+   "tbhb"
+  ]
+ },
+ {
+  "name": "fault_owned_reports_owner",
+  "principal": "Workflow:pr",
+  "action": "HandleFault",
+  "resource": "PR:o/r#1",
+  "attrs": [
+   {
+    "ref": "PR:o/r#1",
+    "attrs": {
+     "author": "a",
+     "author_kind": "agent",
+     "maker_family": "x"
+    }
+   }
+  ],
+  "context": {
+   "fault_class": "stuck_run",
+   "has_owner": true
+  },
+  "want": "allow",
+  "reason": "fault-to-owner"
+ },
+ {
+  "name": "fault_standalone_raises_incident",
+  "principal": "Workflow:pr",
+  "action": "HandleFault",
+  "resource": "PR:o/r#1",
+  "attrs": [
+   {
+    "ref": "PR:o/r#1",
+    "attrs": {
+     "author": "a",
+     "author_kind": "agent",
+     "maker_family": "x"
+    }
+   }
+  ],
+  "context": {
+   "fault_class": "stuck_run",
+   "has_owner": false
+  },
+  "want": "allow",
+  "reason": "fault-to-incident"
+ },
+ {
+  "name": "bot_ejected_fix_denied",
+  "principal": "Workflow:pr",
+  "action": "FixPR",
+  "resource": "PR:o/r#1",
+  "attrs": [
+   {
+    "ref": "PR:o/r#1",
+    "attrs": {
+     "author": "tbhb-dev-renovate[bot]",
+     "author_kind": "bot",
+     "maker_family": "unknown"
+    }
+   }
+  ],
+  "context": {
+   "pr": {
+    "head": "h1",
+    "ci": "green",
+    "draft": false,
+    "has_owner": false,
+    "labels": [],
+    "path_classes": []
+   },
+   "fix_reason": "ejected"
+  },
+  "want": "deny"
+ },
+ {
+  "name": "bot_base_fix_allowed",
+  "principal": "Workflow:pr",
+  "action": "FixPR",
+  "resource": "PR:o/r#1",
+  "attrs": [
+   {
+    "ref": "PR:o/r#1",
+    "attrs": {
+     "author": "tbhb-dev-renovate[bot]",
+     "author_kind": "bot",
+     "maker_family": "unknown"
+    }
+   }
+  ],
+  "context": {
+   "pr": {
+    "head": "h1",
+    "ci": "green",
+    "draft": false,
+    "has_owner": false,
+    "labels": [],
+    "path_classes": []
+   },
+   "fix_reason": "base"
+  },
+  "want": "allow"
+ },
+ {
+  "name": "attach_respects_opt_out",
+  "principal": "Workflow:issue",
+  "action": "StartBuild",
+  "resource": "Issue:o/r#2",
+  "attrs": [
+   {
+    "ref": "Issue:o/r#2",
+    "attrs": {
+     "type": "Feature"
+    }
+   }
+  ],
+  "context": {
+   "build_reason": "attach",
+   "ready_gate_ok": true,
+   "pr_opted_out": true,
+   "pr_author_kind": "agent"
+  },
+  "want": "deny",
+  "reason": "attach-respects-opt-out"
+ },
+ {
+  "name": "attach_without_opt_out",
+  "principal": "Workflow:issue",
+  "action": "StartBuild",
+  "resource": "Issue:o/r#2",
+  "attrs": [
+   {
+    "ref": "Issue:o/r#2",
+    "attrs": {
+     "type": "Feature"
+    }
+   }
+  ],
+  "context": {
+   "build_reason": "attach",
+   "ready_gate_ok": true,
+   "pr_opted_out": false,
+   "pr_author_kind": "agent"
+  },
+  "want": "allow"
+ }
+]
