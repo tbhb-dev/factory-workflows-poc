@@ -13,7 +13,7 @@ const (
 	Deny  Outcome = "deny"
 )
 
-// Action is one constant per action in the policy vocabulary; the vocabulary is not in the brief.
+// Action names an action in the policy vocabulary; the constants are in contexts.go.
 type Action string
 
 type Ref struct{ Type, ID string }
