@@ -42,7 +42,7 @@ func run(args []string) error {
 	fs := flag.NewFlagSet("route", flag.ContinueOnError)
 	kind := fs.String("kind", "", "GitHub event name (X-GitHub-Event)")
 	delivery := fs.String("delivery", "", "delivery ID (X-GitHub-Delivery)")
-	addr, ns, parks := commonFlags(fs)
+	addr, ns, parks, todo := commonFlags(fs)
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -57,7 +57,7 @@ func run(args []string) error {
 	if err := json.Unmarshal(b, &payload); err != nil {
 		return err
 	}
-	d, closeFn, err := newDispatcher(*addr, *ns, *parks)
+	d, closeFn, err := newDispatcher(*addr, *ns, *parks, *todo)
 	if err != nil {
 		return err
 	}
@@ -66,18 +66,22 @@ func run(args []string) error {
 }
 
 // commonFlags are the flags both subcommands share. The Temporal address defaults to TEMPORAL_ADDRESS.
-func commonFlags(fs *flag.FlagSet) (addr, ns, parks *string) {
+func commonFlags(fs *flag.FlagSet) (addr, ns, parks, todo *string) {
 	def := os.Getenv("TEMPORAL_ADDRESS")
 	if def == "" {
 		def = "localhost:7233"
 	}
 	return fs.String("temporal", def, "Temporal address (default $TEMPORAL_ADDRESS); must be loopback"),
 		fs.String("namespace", "default", "Temporal namespace"),
-		fs.String("parks", ".parked", "directory for park records")
+		fs.String("parks", ".parked", "directory for park records"),
+		fs.String("todo-status-id", os.Getenv("TODO_STATUS_ID"), "Status ID of Todo on the Work project (default $TODO_STATUS_ID); any other Status change is dropped")
 }
 
 // newDispatcher dials Temporal (loopback only) and builds the dispatcher over the embedded rules.
-func newDispatcher(addr, ns, parks string) (*Dispatcher, func(), error) {
+func newDispatcher(addr, ns, parks, todo string) (*Dispatcher, func(), error) {
+	if todo == "" { // deployed `serve` commands don't pass the flag yet: fail closed, and say so
+		slog.Warn("no --todo-status-id: every issues status_changed is dropped, so Todo can't request work")
+	}
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
 		return nil, nil, err
@@ -93,7 +97,7 @@ func newDispatcher(addr, ns, parks string) (*Dispatcher, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	return &Dispatcher{Rules: rules, Backend: TemporalBackend{C: c, Namespace: ns}, Parks: FileParks{parks}, Log: slog.Default()}, c.Close, nil
+	return &Dispatcher{Rules: rules, TodoStatusID: todo, Backend: TemporalBackend{C: c, Namespace: ns}, Parks: FileParks{parks}, Log: slog.Default()}, c.Close, nil
 }
 
 func NewEvent(kind, delivery string, p obj) Event {

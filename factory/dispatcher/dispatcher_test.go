@@ -50,7 +50,7 @@ func newD(t *testing.T) (*Dispatcher, *fake) {
 		t.Fatal(err)
 	}
 	f := &fake{running: map[string]bool{}}
-	return &Dispatcher{Rules: rules, Backend: f, Parks: FileParks{t.TempDir()}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}, f
+	return &Dispatcher{Rules: rules, TodoStatusID: "todo-id", Backend: f, Parks: FileParks{t.TempDir()}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}, f
 }
 
 func TestRoutes(t *testing.T) {
@@ -220,5 +220,64 @@ func TestDeliveryIDIsTheRequestID(t *testing.T) {
 	}
 	if !slices.Equal(s.startIDs, []string{"d9:issue-events"}) || !slices.Equal(s.signalIDs, []string{"d10:pr-events"}) {
 		t.Fatalf("start=%v signal=%v", s.startIDs, s.signalIDs)
+	}
+}
+
+func statusChanged(status any) obj {
+	return obj{"action": "status_changed", "sender": obj{"login": "ann"}, "repository": obj{"full_name": "o/r"},
+		"issue": obj{"number": 5.0}, "status": status}
+}
+
+// A move to Todo goes on as issue_marked_todo. Every other Status change is dropped: nothing sent, nothing started.
+func TestStatusChangedFilter(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status   any
+		forwards bool
+	}{
+		"todo, as an object":       {obj{"id": "todo-id"}, true},
+		"todo, as a bare ID":       {"todo-id", true},
+		"in progress":              {obj{"id": "ip-id"}, false},
+		"in review":                {obj{"id": "ir-id"}, false},
+		"backlog":                  {obj{"id": "backlog-id"}, false},
+		"done":                     {"done-id", false},
+		"no status in the payload": {nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d, f := newD(t)
+			if err := d.Route(context.Background(), NewEvent("issues", "d9", statusChanged(tc.status))); err != nil {
+				t.Fatal(err)
+			}
+			if !tc.forwards {
+				if len(f.sent) != 0 || f.starts != 0 {
+					t.Fatalf("sent %d, starts %d, want none", len(f.sent), f.starts)
+				}
+				return
+			}
+			if len(f.sent) != 1 || f.sent[0].WorkflowID != "issue/o/r/5" || !f.sent[0].StartIfAbsent {
+				t.Fatalf("sent %+v", f.sent)
+			}
+			p := f.sent[0].Payload.(obj)
+			if fl := p["fields"].(map[string]string); p["action"] != "status_changed" || fl["factory_event"] != "issue_marked_todo" {
+				t.Errorf("payload %+v", p)
+			}
+		})
+	}
+}
+
+// An unconfigured Todo ID can't match anything, so it drops: it never forwards a status change on a guess.
+func TestStatusChangedWithoutConfiguredID(t *testing.T) {
+	d, f := newD(t)
+	d.TodoStatusID = ""
+	if err := d.Route(context.Background(), NewEvent("issues", "d10", statusChanged(obj{"id": ""}))); err != nil || len(f.sent) != 0 {
+		t.Fatal(err, f.sent)
+	}
+}
+
+// Only status_changed is filtered: the other issues actions still reach issue-events.
+func TestOtherIssuesActionsStillForward(t *testing.T) {
+	d, f := newD(t)
+	p := obj{"action": "edited", "repository": obj{"full_name": "o/r"}, "issue": obj{"number": 5.0}, "status": obj{"id": "ip-id"}}
+	if err := d.Route(context.Background(), NewEvent("issues", "d11", p)); err != nil || len(f.sent) != 1 {
+		t.Fatal(err, f.sent)
 	}
 }
