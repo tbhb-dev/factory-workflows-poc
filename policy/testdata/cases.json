@@ -644,7 +644,7 @@
    "kind": "tier",
    "input": {
     "paths": [
-     "factory/slug/slug.go"
+     "factory/dispatcher/main.go"
     ],
     "additions": 5,
     "deletions": 5,

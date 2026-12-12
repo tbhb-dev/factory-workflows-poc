@@ -9,8 +9,8 @@ py_library(
     imports = ["src"],
     visibility = ["//visibility:public"],
     deps = [
-        "//factory/ini_parse",
-        "//factory/ini_lint",
+        "//products/ini_parse",
+        "//products/ini_lint",
     ],
 )
 
