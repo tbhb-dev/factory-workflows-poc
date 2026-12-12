@@ -185,7 +185,8 @@ type HarnessReply struct {
 
 // Error type strings activities return and workflows react to.
 const (
-	ErrBudget          = "BudgetExceeded"  // retryable: the GitHub request budget frees itself as the hour slides
+	ErrBudget          = "BudgetExceeded"  // non-retryable: the activity does not retry; the workflow waits on its reconcile timer
+	ErrPlatformFault   = "PlatformFault"   // the platform, not the PR, is broken: the GitHub budget refused reads for an hour
 	ErrLaunchRefused   = "launch_refused"  // non-retryable: a bad request, not a busy host
 	ErrAllHostsRefused = "AllHostsRefused" // retryable: every host was busy
 )
