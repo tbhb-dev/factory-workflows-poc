@@ -15,13 +15,13 @@ import (
 	"github.com/nats-io/nats.go"
 )
 
-// The wire format is the webhook edge's (factory/events/internal/events): the raw payload on
-// github.webhook.<event>, with the delivery ID and event name in headers.
+// The wire format is the production events service's, which factory/events mirrors: the verified body unchanged on
+// events.github.<event> in the EVENTS stream, with the event name and delivery ID in headers.
 const (
-	streamName     = "GITHUB"
-	subject        = "github.webhook.>"
-	headerEvent    = "X-GitHub-Event"
-	headerDelivery = "X-GitHub-Delivery"
+	streamName     = "EVENTS"
+	subject        = "events.github.>"
+	headerEvent    = "Event-Name"
+	headerDelivery = "Event-Delivery"
 )
 
 // router is what serve needs from a dispatcher; *Dispatcher satisfies it.
@@ -45,7 +45,7 @@ func handle(ctx context.Context, d router, log *slog.Logger, kind, delivery stri
 	return false
 }
 
-// serve consumes the GITHUB stream with a durable consumer named by --durable, one message at a time, and acks
+// serve consumes the EVENTS stream with a durable consumer named by --durable, one message at a time, and acks
 // each only after Route returned (parked outcomes are recorded and acked; transient ones are nak'd).
 func serve(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
@@ -91,7 +91,7 @@ func serve(ctx context.Context, args []string) error {
 			return
 		}
 		_ = m.AckSync()
-	}, nats.Durable(*durable), nats.ManualAck(), nats.AckExplicit(), nats.MaxAckPending(1), nats.AckWait(30*time.Second), nats.DeliverAll())
+	}, nats.BindStream(streamName), nats.Durable(*durable), nats.ManualAck(), nats.AckExplicit(), nats.MaxAckPending(1), nats.AckWait(30*time.Second), nats.DeliverAll())
 	if err != nil {
 		return err
 	}

@@ -40,8 +40,8 @@ func run(args []string) error {
 		return fmt.Errorf("usage: dispatcher route --kind <event> --delivery <id> <payload.json> | dispatcher serve")
 	}
 	fs := flag.NewFlagSet("route", flag.ContinueOnError)
-	kind := fs.String("kind", "", "GitHub event name (X-GitHub-Event)")
-	delivery := fs.String("delivery", "", "delivery ID (X-GitHub-Delivery)")
+	kind := fs.String("kind", "", "GitHub event name (the Event-Name header)")
+	delivery := fs.String("delivery", "", "delivery ID (the Event-Delivery header)")
 	addr, ns, parks := commonFlags(fs)
 	if err := fs.Parse(args[1:]); err != nil {
 		return err

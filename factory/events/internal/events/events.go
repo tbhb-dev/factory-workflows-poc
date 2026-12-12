@@ -1,74 +1,58 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tony Burns
 
-// Package events is the edge's JetStream side: the GITHUB stream, publish with the delivery ID as Nats-Msg-Id, and
-// the DELIVERIES log of what the receiver saw. It started as the publishing subset of loop-worker's events package.
-//
-// The wire format is what the dispatcher reads: subject github.webhook.<event>, the raw payload as the message body,
-// and headers Nats-Msg-Id and X-GitHub-Delivery (the delivery ID), X-GitHub-Event and Traceparent. The raw payload is
-// published because the dispatcher's routing fields come from it; loop-worker's reduced event does not carry them.
-// The stream is new (loop-worker's EVENTS holds seven days of reduced events the dispatcher cannot route).
+// Package events is the service's JetStream side: the EVENTS stream and the publish of one envelope. The
+// contract is the production events service's (tbhb-dev/tbhbdev factory/events): the verified body goes out
+// unchanged on events.github.<event>, the delivery metadata is in headers, and the message ID is
+// github:<delivery>, so JetStream drops a redelivery. The Postgres archive of production is not part of the PoC.
 package events
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/nats-io/nats.go"
+
+	"github.com/tbhb-dev/pr-workflow-spike/factory/events/internal/envelope"
 )
 
 const (
-	StreamName = "GITHUB"
-	Subject    = "github.webhook.>"
-	// HeaderEvent, HeaderDelivery and HeaderTraceparent are the message headers the dispatcher reads.
-	HeaderEvent       = "X-GitHub-Event"
-	HeaderDelivery    = "X-GitHub-Delivery"
-	HeaderTraceparent = "Traceparent"
+	// StreamName is the stream of every event. The production service names it the same.
+	StreamName = "EVENTS"
+	// Subject is every subject of the stream.
+	Subject = "events.>"
+
+	publishTimeout = 5 * time.Second
+	dedupeWindow   = 7 * 24 * time.Hour
+	maxAge         = 30 * 24 * time.Hour
 )
 
-// Event is one delivery reduced to what the edge itself needs: the repository filter and the span keys.
-type Event struct {
-	Traceparent string `json:"traceparent,omitempty"` // the webhook span that started this step
-	DeliveryID  string `json:"delivery_id"`
-	Event       string `json:"event"`
-	Action      string `json:"action"`
-	Repo        string `json:"repo"`
-	PR          int    `json:"pr"`
-	HeadSHA     string `json:"head_sha"`
-	Branch      string `json:"branch"`
-	Issue       int    `json:"issue"`
-	Label       string `json:"label,omitempty"`
-	Reason      string `json:"reason,omitempty"`
-	Conclusion  string `json:"conclusion,omitempty"`
-	RunID       int64  `json:"run_id,omitempty"`
-}
+var (
+	// ErrBodyConflict means a delivery ID was published before with another body.
+	ErrBodyConflict = errors.New("a delivery with this ID was stored with another body")
+	// ErrStoreLimit means the body is over the largest message the stream accepts.
+	ErrStoreLimit = errors.New("the body is over the store limit")
+)
 
-// Delivery is one GitHub webhook delivery as the receiver saw it.
-type Delivery struct {
-	ID         string    `json:"id"`          // X-GitHub-Delivery
-	Event      string    `json:"event"`       // X-GitHub-Event
-	Action     string    `json:"action"`      // payload action, may be empty
-	Repo       string    `json:"repo"`        // owner/name
-	PR         int       `json:"pr"`          // 0 when the event has no PR number
-	ReceivedAt time.Time `json:"received_at"` //
-	Verified   bool      `json:"verified"`    // the HMAC matched
-	Published  bool      `json:"published"`   // JetStream acknowledged the publish
-	Duplicate  bool      `json:"duplicate"`   // JetStream reported a duplicate (same Nats-Msg-Id)
-	Note       string    `json:"note"`        // why it was refused, if it was
-}
-
-// Bus is a connection plus its JetStream context and the deliveries bucket.
+// Bus is a connection plus its JetStream context.
 type Bus struct {
-	NC         *nats.Conn
-	JS         nats.JetStreamContext
-	deliveries nats.KeyValue // webhook deliveries by delivery id
+	NC *nats.Conn
+	JS nats.JetStreamContext
 }
 
-// Connect connects and makes sure the stream and bucket exist. It retries until ctx ends, because the service may
-// start before NATS does.
+// streamConfig is the stream's definition: production's EVENTS, on one local server.
+func streamConfig() *nats.StreamConfig {
+	return &nats.StreamConfig{
+		Name: StreamName, Subjects: []string{Subject}, Storage: nats.FileStorage, Retention: nats.LimitsPolicy,
+		MaxMsgSize: envelope.MaxMessage, Duplicates: dedupeWindow, MaxAge: maxAge, AllowDirect: true,
+	}
+}
+
+// Connect connects and makes sure the stream matches streamConfig. It retries until ctx ends, because the
+// service may start before NATS does. A stream of the same name from before (loop-worker's, on events.github.>)
+// is updated in place, so its messages stay.
 func Connect(ctx context.Context, url string) (*Bus, error) {
 	var nc *nats.Conn
 	var err error
@@ -88,44 +72,48 @@ func Connect(ctx context.Context, url string) (*Bus, error) {
 		return nil, err
 	}
 	b := &Bus{NC: nc, JS: js}
-	if _, err := js.StreamInfo(StreamName); err != nil {
-		_, err = js.AddStream(&nats.StreamConfig{
-			Name: StreamName, Subjects: []string{Subject}, Storage: nats.FileStorage,
-			Retention: nats.LimitsPolicy, Duplicates: 24 * time.Hour, MaxAge: 7 * 24 * time.Hour,
-		})
+	if _, err := js.StreamInfo(StreamName); errors.Is(err, nats.ErrStreamNotFound) {
+		_, err = js.AddStream(streamConfig())
 		if err != nil {
 			return nil, fmt.Errorf("add stream: %w", err)
 		}
-	}
-	if k, err := js.KeyValue("DELIVERIES"); err == nil {
-		b.deliveries = k
-	} else if b.deliveries, err = js.CreateKeyValue(&nats.KeyValueConfig{Bucket: "DELIVERIES", TTL: 7 * 24 * time.Hour, Storage: nats.FileStorage}); err != nil {
-		return nil, err
+	} else if err != nil {
+		return nil, fmt.Errorf("stream info: %w", err)
+	} else if _, err := js.UpdateStream(streamConfig()); err != nil {
+		return nil, fmt.Errorf("update stream: %w", err)
 	}
 	return b, nil
 }
 
 func (b *Bus) Close() { b.NC.Close() }
 
-// Publish puts one delivery's raw payload on the stream with the delivery ID as the message ID. Duplicate is true
-// when JetStream had already seen that ID (GitHub's redelivery of the same GUID).
-func (b *Bus) Publish(ev Event, body []byte) (dup bool, err error) {
-	ack, err := b.JS.PublishMsg(&nats.Msg{
-		Subject: "github.webhook." + ev.Event, Data: body,
-		Header: nats.Header{
-			nats.MsgIdHdr: []string{ev.DeliveryID}, HeaderDelivery: []string{ev.DeliveryID},
-			HeaderEvent: []string{ev.Event}, HeaderTraceparent: []string{ev.Traceparent},
-		},
-	})
-	if err != nil {
-		return false, err
+// Publish puts the envelope's body unchanged on its subject, with the metadata in headers and the delivery key as
+// the message ID. A repeat of a delivery with the same body succeeds; another body fails with ErrBodyConflict.
+// A publish that JetStream does not acknowledge within five seconds fails.
+func (b *Bus) Publish(ctx context.Context, e envelope.Envelope) error {
+	if len(e.Payload) > envelope.MaxBody {
+		return ErrStoreLimit
 	}
-	return ack.Duplicate, nil
-}
-
-func key(s string) string { return strings.NewReplacer(":", "_", " ", "_", "@", "_").Replace(s) }
-
-func (b *Bus) RecordDelivery(d Delivery) {
-	v, _ := json.Marshal(d)
-	_, _ = b.deliveries.Put(key(d.ID), v)
+	msg := &nats.Msg{Subject: e.Subject(), Data: e.Payload, Header: nats.Header{}}
+	for name, value := range e.Headers() {
+		msg.Header.Set(name, value)
+	}
+	msg.Header.Set(nats.MsgIdHdr, e.DeliveryKey())
+	ctx, cancel := context.WithTimeout(ctx, publishTimeout)
+	defer cancel()
+	ack, err := b.JS.PublishMsg(msg, nats.Context(ctx))
+	if err != nil {
+		return fmt.Errorf("publish event: %w", err)
+	}
+	if !ack.Duplicate {
+		return nil
+	}
+	stored, err := b.JS.GetMsg(ack.Stream, ack.Sequence, nats.Context(ctx))
+	if err != nil {
+		return fmt.Errorf("read the first copy of %s: %w", e.DeliveryKey(), err)
+	}
+	if stored.Header.Get(envelope.BodyHashHeader) != msg.Header.Get(envelope.BodyHashHeader) {
+		return fmt.Errorf("%w: %s", ErrBodyConflict, e.DeliveryKey())
+	}
+	return nil
 }

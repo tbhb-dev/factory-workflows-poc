@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tony Burns
 
-// Command tbhbdev-events is the webhook edge: it verifies GitHub's HMAC signature, dedupes redeliveries by delivery ID
-// and publishes each delivery to NATS JetStream, where the dispatcher consumes it. It also redelivers the App's
-// failed deliveries on a schedule, since GitHub never retries them.
+// Command tbhbdev-events receives GitHub webhooks, as the production events service does: it verifies the HMAC
+// signature and publishes the body unchanged on events.github.<event> in NATS JetStream, with the delivery metadata in
+// headers and github:<delivery> as the message ID, so JetStream drops a redelivery. The dispatcher consumes the stream.
+// It also redelivers the App's failed deliveries on a schedule, since GitHub never retries them.
 package main
 
 import (

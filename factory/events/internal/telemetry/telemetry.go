@@ -98,26 +98,3 @@ func Count(ctx context.Context, name string, kv ...string) {
 	}
 	c.(metric.Int64Counter).Add(ctx, 1, metric.WithAttributes(attrs...))
 }
-
-// Keys are the correlation keys of one span.
-type Keys struct {
-	Repo  string
-	Issue int
-	PR    int
-	Head  string
-}
-
-// Attrs returns the keys as span attributes (always all six, as loop-worker's did, so a reader can rely on them).
-func (k Keys) Attrs() []attribute.KeyValue {
-	return []attribute.KeyValue{
-		attribute.String("spike.repo", k.Repo), attribute.Int("spike.issue", k.Issue), attribute.Int("spike.pr", k.PR),
-		attribute.String("spike.workflow_id", ""), attribute.String("spike.run_id", ""),
-		attribute.String("spike.head_sha", k.Head)}
-}
-
-// Inject returns the W3C traceparent of the span in ctx, or "".
-func Inject(ctx context.Context) string {
-	m := propagation.MapCarrier{}
-	propagation.TraceContext{}.Inject(ctx, m)
-	return m.Get("traceparent")
-}
