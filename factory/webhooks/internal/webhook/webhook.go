@@ -2,7 +2,7 @@
 // Copyright Tony Burns
 
 // Package webhook is the GitHub receiver. It serves /github and nothing else: verify the HMAC, reduce
-// the payload, publish to JetStream with the delivery ID as the message ID, record the delivery.
+// the payload, publish the raw payload to JetStream with the delivery ID as the message ID, record the delivery.
 package webhook
 
 import (
@@ -20,15 +20,14 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/tbhb-dev/pr-workflow-spike/factory/loop-worker/internal/model"
-	"github.com/tbhb-dev/pr-workflow-spike/factory/loop-worker/internal/telemetry"
-	"github.com/tbhb-dev/pr-workflow-spike/factory/loop-worker/internal/wf"
+	"github.com/tbhb-dev/pr-workflow-spike/factory/webhooks/internal/events"
+	"github.com/tbhb-dev/pr-workflow-spike/factory/webhooks/internal/telemetry"
 )
 
 // Publisher is what the receiver needs from the bus.
 type Publisher interface {
-	Publish(ev wf.Event) (dup bool, err error)
-	RecordDelivery(d model.Delivery)
+	Publish(ev events.Event, body []byte) (dup bool, err error)
+	RecordDelivery(d events.Delivery)
 }
 
 const maxBody = 5 << 20
@@ -42,7 +41,7 @@ func Handler(secret []byte, repo string, p Publisher) http.Handler {
 			http.Error(w, "too large", http.StatusRequestEntityTooLarge)
 			return
 		}
-		d := model.Delivery{ID: r.Header.Get("X-GitHub-Delivery"), Event: r.Header.Get("X-GitHub-Event"), ReceivedAt: time.Now().UTC()}
+		d := events.Delivery{ID: r.Header.Get("X-GitHub-Delivery"), Event: r.Header.Get("X-GitHub-Event"), ReceivedAt: time.Now().UTC()}
 		if !Verify(secret, body, r.Header.Get("X-Hub-Signature-256")) {
 			d.Note = "bad signature"
 			if d.ID != "" {
@@ -73,7 +72,7 @@ func Handler(secret []byte, repo string, p Publisher) http.Handler {
 			w.WriteHeader(http.StatusAccepted)
 			return
 		}
-		dup, err := p.Publish(ev)
+		dup, err := p.Publish(ev, body)
 		if err != nil {
 			d.Note = "publish failed: " + err.Error()
 			p.RecordDelivery(d)
@@ -173,12 +172,12 @@ type payload struct {
 }
 
 // Reduce keeps what routing needs from a payload.
-func Reduce(id, event string, body []byte) (wf.Event, error) {
+func Reduce(id, event string, body []byte) (events.Event, error) {
 	var p payload
 	if err := json.Unmarshal(body, &p); err != nil {
-		return wf.Event{}, err
+		return events.Event{}, err
 	}
-	ev := wf.Event{DeliveryID: id, Event: event, Action: p.Action, Repo: p.Repository.FullName}
+	ev := events.Event{DeliveryID: id, Event: event, Action: p.Action, Repo: p.Repository.FullName}
 	first := func(prs []struct {
 		Number int `json:"number"`
 	}) int {

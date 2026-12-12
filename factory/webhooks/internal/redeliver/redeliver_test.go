@@ -7,15 +7,15 @@ import (
 	"context"
 	"testing"
 
-	"github.com/tbhb-dev/pr-workflow-spike/factory/loop-worker/internal/ghclient"
+	"github.com/tbhb-dev/pr-workflow-spike/factory/webhooks/internal/hookapp"
 )
 
 type fakeGH struct {
-	list []ghclient.HookDelivery
+	list []hookapp.Delivery
 	sent []int64
 }
 
-func (f *fakeGH) ListHookDeliveries(context.Context) ([]ghclient.HookDelivery, error) {
+func (f *fakeGH) ListHookDeliveries(context.Context) ([]hookapp.Delivery, error) {
 	return f.list, nil
 }
 
@@ -25,7 +25,7 @@ func (f *fakeGH) RedeliverHook(_ context.Context, id int64) error {
 }
 
 func TestRedeliversFailedOnce(t *testing.T) {
-	gh := &fakeGH{list: []ghclient.HookDelivery{
+	gh := &fakeGH{list: []hookapp.Delivery{
 		{ID: 1, GUID: "ok", StatusCode: 200},
 		{ID: 2, GUID: "bad", StatusCode: 502},
 		{ID: 3, GUID: "fixed", StatusCode: 500},

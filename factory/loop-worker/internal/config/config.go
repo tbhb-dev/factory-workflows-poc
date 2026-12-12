@@ -33,7 +33,6 @@ type Timeouts struct {
 	Liveness             time.Duration // F24: how often reservations and leases are checked against their workflows
 	ReviewWait           time.Duration // P: p95 of a review run (30 min); then reconcile against GitHub reviews
 	MainWait             time.Duration // P: 20 min for main's runs on the merge commit
-	Redeliver            time.Duration // how often failed webhook deliveries are redelivered
 	Debounce             time.Duration // a PR workflow waits this long after a wake event, so a burst runs one read
 }
 
@@ -46,15 +45,14 @@ type Config struct {
 	BuildID    string // worker-versioning build id (SPIKE_BUILD_ID); empty runs unversioned, as before round 6b
 	Deployment string // worker deployment name (SPIKE_DEPLOYMENT)
 
-	Webhook, NATS, Worker, UI, AgentAPI bool // roles
+	NATS, Worker, UI, AgentAPI bool // roles
 
 	TemporalAddress, Namespace string
 	NATSURL                    string
 	StateDir                   string
 	Repo                       string // owner/name
-	WebhookAddr, UIAddr        string
+	UIAddr                     string
 	AgentAPIAddr               string // loopback only
-	WebhookSecretFile          string
 	AppID, InstallationID      string
 	AppKeyFile                 string // tests only; the service reads the key from AppOPRef
 	GitHubCeiling              int    // SPIKE_GH_CEILING: GitHub requests per hour per process; 0 takes the client's default
@@ -109,11 +107,9 @@ func Parse(args []string) (*Config, error) {
 	fs.StringVar(&c.Instance, "instance", env("SPIKE_INSTANCE", "edge"), "this instance's name")
 	fs.StringVar(&c.Host, "host", env("SPIKE_HOST", "spikehost-a"), "stand-in host name")
 	fs.StringVar(&c.Class, "class", env("SPIKE_CLASS", "default"), "host class")
-	fs.BoolVar(&c.Webhook, "webhook", false, "run the webhook receiver")
-	fs.BoolVar(&c.NATS, "nats", false, "run the NATS consumer (and publish webhooks to JetStream)")
+	fs.BoolVar(&c.NATS, "nats", false, "run the NATS consumer (the webhook receiver is factory/webhooks)")
 	fs.BoolVar(&c.Worker, "worker", false, "run the Temporal worker")
 	fs.BoolVar(&c.UI, "ui", false, "run the read-only web UI")
-	fs.StringVar(&c.WebhookAddr, "webhook-addr", env("SPIKE_WEBHOOK_ADDR", ":8080"), "webhook listen address")
 	fs.StringVar(&c.UIAddr, "ui-addr", env("SPIKE_UI_ADDR", "127.0.0.1:8090"), "UI listen address (loopback only)")
 	fs.BoolVar(&c.AgentAPI, "agent-api", false, "run the agent API (/agent/v1/*) on its own loopback listener")
 	fs.StringVar(&c.AgentAPIAddr, "agent-api-addr", env("SPIKE_AGENT_API_ADDR", "127.0.0.1:8091"), "agent API listen address (loopback only)")
@@ -129,7 +125,6 @@ func Parse(args []string) (*Config, error) {
 	c.NATSURL = env("NATS_URL", "nats://127.0.0.1:4222")
 	c.StateDir = env("SPIKE_STATE_DIR", "")
 	c.Repo = env("SPIKE_REPO", "tbhb-dev/pr-workflow-spike")
-	c.WebhookSecretFile = os.Getenv("SPIKE_WEBHOOK_SECRET_FILE")
 	c.AppID = os.Getenv("SPIKE_GITHUB_APP_ID")
 	c.InstallationID = os.Getenv("SPIKE_GITHUB_INSTALLATION_ID")
 	c.AppKeyFile = os.Getenv("SPIKE_GITHUB_APP_KEY_FILE")
@@ -172,13 +167,12 @@ func Parse(args []string) (*Config, error) {
 		ReviewWait:           dur("REVIEW_WAIT", 30*time.Minute),
 		MainWait:             dur("MAIN_WAIT", 20*time.Minute),
 		Debounce:             dur("DEBOUNCE", 3*time.Second),
-		Redeliver:            dur("REDELIVER", 60*time.Second),
 	}
 	if c.StateDir == "" {
 		return nil, fmt.Errorf("SPIKE_STATE_DIR is required")
 	}
-	if !(c.Webhook || c.NATS || c.Worker || c.UI || c.AgentAPI) {
-		return nil, fmt.Errorf("turn at least one role on: --webhook --nats --worker --ui --agent-api")
+	if !(c.NATS || c.Worker || c.UI || c.AgentAPI) {
+		return nil, fmt.Errorf("turn at least one role on: --nats --worker --ui --agent-api")
 	}
 	return c, nil
 }

@@ -11,12 +11,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/tbhb-dev/pr-workflow-spike/factory/loop-worker/internal/ghclient"
+	"github.com/tbhb-dev/pr-workflow-spike/factory/webhooks/internal/hookapp"
 )
 
 // GitHub is the App-authenticated part of the GitHub API the loop needs.
 type GitHub interface {
-	ListHookDeliveries(ctx context.Context) ([]ghclient.HookDelivery, error)
+	ListHookDeliveries(ctx context.Context) ([]hookapp.Delivery, error)
 	RedeliverHook(ctx context.Context, id int64) error
 }
 
