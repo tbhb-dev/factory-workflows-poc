@@ -4,6 +4,7 @@
 go 1.27.3
 
 use (
+	./factory/dispatcher
 	./factory/loop-worker
 	./factory/slug
 	./factory/spike-cli

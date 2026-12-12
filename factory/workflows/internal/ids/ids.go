@@ -5,6 +5,7 @@ package ids
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -14,16 +15,34 @@ func Build(owner, repo string, issue, k int) string {
 }
 func PR(owner, repo string, n int) string { return fmt.Sprintf("pr/%s/%s/%d", owner, repo, n) }
 
-// BuildBranch is "build/<issue>-<k>-<part>"; the branch shape is an assumption.
+// BuildBranch is "agent/build/<issue>/<k>" or "agent/build/<issue>/<k>/<part>".
 func BuildBranch(issue, k int, part string) string {
-	return fmt.Sprintf("build/%d-%d-%s", issue, k, part)
+	if part == "" {
+		return fmt.Sprintf("agent/build/%d/%d", issue, k)
+	}
+	return fmt.Sprintf("agent/build/%d/%d/%s", issue, k, part)
 }
 
+// ParseBuildBranch accepts only the two shapes above, with positive decimal numbers.
 func ParseBuildBranch(ref string) (issue, k int, part string, ok bool) {
-	rest, found := strings.CutPrefix(ref, "build/")
+	rest, found := strings.CutPrefix(ref, "agent/build/")
 	if !found {
 		return 0, 0, "", false
 	}
-	n, err := fmt.Sscanf(rest, "%d-%d-%s", &issue, &k, &part)
-	return issue, k, part, err == nil && n == 3
+	f := strings.Split(rest, "/")
+	if len(f) < 2 || len(f) > 3 {
+		return 0, 0, "", false
+	}
+	issue, e1 := strconv.Atoi(f[0])
+	k, e2 := strconv.Atoi(f[1])
+	if e1 != nil || e2 != nil || issue <= 0 || k <= 0 || f[0][0] == '+' || f[1][0] == '+' {
+		return 0, 0, "", false
+	}
+	if len(f) == 3 {
+		if f[2] == "" {
+			return 0, 0, "", false
+		}
+		part = f[2]
+	}
+	return issue, k, part, true
 }
