@@ -73,8 +73,9 @@ wait_serving() { # dispatcher-log-offset: the processes are up, the edge accepts
     alive_pid "$S/run/edge.pid" && alive_pid "$S/run/dispatcher.pid" || return 1
     (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null && edge=1
     tail -c "+$(($1 + 1))" "$S/logs/dispatcher.log" 2>/dev/null | grep -q 'INFO serving' && disp=1
-    # the ui is optional (a build without it starts none), so it is waited for only when its process was started
-    local ui=1; alive_pid "$S/run/ui.pid" && { (exec 3<>"/dev/tcp/127.0.0.1/${SPIKE_UI_PORT:-8190}") 2>/dev/null || ui=0; }
+    # a build without a ui binary starts none (no pid file); a ui that was started and died (port taken) fails the deploy
+    local ui=1
+    if [ -e "$S/run/ui.pid" ]; then alive_pid "$S/run/ui.pid" || return 1; (exec 3<>"/dev/tcp/127.0.0.1/${SPIKE_UI_PORT:-8190}") 2>/dev/null || ui=0; fi
     [ $edge = 1 ] && [ $disp = 1 ] && [ $ui = 1 ] && return 0
     sleep 1
   done
