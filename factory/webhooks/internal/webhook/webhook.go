@@ -2,7 +2,7 @@
 // Copyright Tony Burns
 
 // Package webhook is the GitHub receiver. It serves /github and nothing else: verify the HMAC, reduce
-// the payload, publish to JetStream with the delivery ID as the message ID, record the delivery.
+// the payload, publish the raw payload to JetStream with the delivery ID as the message ID, record the delivery.
 package webhook
 
 import (
@@ -26,7 +26,7 @@ import (
 
 // Publisher is what the receiver needs from the bus.
 type Publisher interface {
-	Publish(ev events.Event) (dup bool, err error)
+	Publish(ev events.Event, body []byte) (dup bool, err error)
 	RecordDelivery(d events.Delivery)
 }
 
@@ -72,7 +72,7 @@ func Handler(secret []byte, repo string, p Publisher) http.Handler {
 			w.WriteHeader(http.StatusAccepted)
 			return
 		}
-		dup, err := p.Publish(ev)
+		dup, err := p.Publish(ev, body)
 		if err != nil {
 			d.Note = "publish failed: " + err.Error()
 			p.RecordDelivery(d)

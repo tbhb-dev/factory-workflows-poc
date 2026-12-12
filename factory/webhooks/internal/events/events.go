@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tony Burns
 
-// Package events is the edge's JetStream side: the EVENTS stream, publish with the delivery ID as Nats-Msg-Id, and
-// the DELIVERIES log of what the receiver saw. It is the publishing subset of loop-worker's events package; the
-// consumer and the other key-value logs stay there.
+// Package events is the edge's JetStream side: the GITHUB stream, publish with the delivery ID as Nats-Msg-Id, and
+// the DELIVERIES log of what the receiver saw. It started as the publishing subset of loop-worker's events package.
+//
+// The wire format is what the dispatcher reads: subject github.webhook.<event>, the raw payload as the message body,
+// and headers Nats-Msg-Id and X-GitHub-Delivery (the delivery ID), X-GitHub-Event and Traceparent. The raw payload is
+// published because the dispatcher's routing fields come from it; loop-worker's reduced event does not carry them.
+// The stream is new (loop-worker's EVENTS holds seven days of reduced events the dispatcher cannot route).
 package events
 
 import (
@@ -17,11 +21,15 @@ import (
 )
 
 const (
-	StreamName = "EVENTS"
-	Subject    = "events.github.>"
+	StreamName = "GITHUB"
+	Subject    = "github.webhook.>"
+	// HeaderEvent, HeaderDelivery and HeaderTraceparent are the message headers the dispatcher reads.
+	HeaderEvent       = "X-GitHub-Event"
+	HeaderDelivery    = "X-GitHub-Delivery"
+	HeaderTraceparent = "Traceparent"
 )
 
-// Event is one delivery reduced to what routing needs.
+// Event is one delivery reduced to what the edge itself needs: the repository filter and the span keys.
 type Event struct {
 	Traceparent string `json:"traceparent,omitempty"` // the webhook span that started this step
 	DeliveryID  string `json:"delivery_id"`
@@ -99,13 +107,15 @@ func Connect(ctx context.Context, url string) (*Bus, error) {
 
 func (b *Bus) Close() { b.NC.Close() }
 
-// Publish puts one event on the stream with the delivery ID as the message ID. Duplicate is true when
-// JetStream had already seen that ID.
-func (b *Bus) Publish(ev Event) (dup bool, err error) {
-	data, _ := json.Marshal(ev)
+// Publish puts one delivery's raw payload on the stream with the delivery ID as the message ID. Duplicate is true
+// when JetStream had already seen that ID (GitHub's redelivery of the same GUID).
+func (b *Bus) Publish(ev Event, body []byte) (dup bool, err error) {
 	ack, err := b.JS.PublishMsg(&nats.Msg{
-		Subject: "events.github." + ev.Event, Data: data,
-		Header: nats.Header{nats.MsgIdHdr: []string{ev.DeliveryID}},
+		Subject: "github.webhook." + ev.Event, Data: body,
+		Header: nats.Header{
+			nats.MsgIdHdr: []string{ev.DeliveryID}, HeaderDelivery: []string{ev.DeliveryID},
+			HeaderEvent: []string{ev.Event}, HeaderTraceparent: []string{ev.Traceparent},
+		},
 	})
 	if err != nil {
 		return false, err
