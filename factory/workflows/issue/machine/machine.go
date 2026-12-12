@@ -53,6 +53,7 @@ const (
 type Snapshot struct {
 	State     string // open or closed
 	Readiness string
+	Todo      bool   // the current Status ID matches Todo (rule 19)
 	UpdatedAt string // RFC 3339, compared as text
 }
 
@@ -65,6 +66,7 @@ type Event struct {
 	Snapshot  Snapshot
 	Trigger   *Event // for start: the first signal, rule 11
 	Gate      struct{ Pass bool }
+	BodyFail  bool // CheckBody failed; the zero value is a pass, like the stub
 	ChildID   string
 	Fault     string
 	Result    contracts.BuildResult
@@ -84,10 +86,36 @@ type State struct {
 	Resume  Stage
 }
 
-func (e Event) setsReady() bool         { return e.Kind == KGitHubEvent && e.Readiness == "Ready" }
+func (e Event) setsReady() bool { return e.Kind == KGitHubEvent && e.Readiness == "Ready" }
+
+// markedTodo is issue_marked_todo. The dispatcher drops every other Status change, so a status_changed that
+// reaches the workflow is a move to Todo.
+func (e Event) markedTodo() bool { return e.Kind == KGitHubEvent && e.Action == "status_changed" }
+
+// todoIgnored is the T45 pair for issue_marked_todo: outside backlog, or under hold incident.
+func todoIgnored(s State, e Event) bool {
+	return e.markedTodo() && (s.Stage != Backlog || slices.Contains(s.Holds, Incident))
+}
+
+// readFoundReady is a new Todo request on an issue that already reads Ready (rule 19), not an issue_marked_ready.
+func readFoundReady(s State, e Event) bool {
+	return e.markedTodo() && !todoIgnored(s, e) && e.Snapshot.Readiness == "Ready"
+}
+
+// refuses is T7 and T56's trigger: the gate fails or SetReady denies a Ready event, or the read found Ready on a
+// new Todo request. Backlog needs Todo.
+func refuses(s State, e Event) bool {
+	return !parkedBacklog(s, e) && (e.setsReady() && !readyAllowed(e) || readFoundReady(s, e))
+}
+
+// parkedBacklog is rule 19: in backlog, T6, T7 and T56 need Todo.
+func parkedBacklog(s State, e Event) bool { return s.Stage == Backlog && !e.Snapshot.Todo }
+
 func (e Event) allows(gate string) bool { return e.Answers[gate].Outcome == policy.Allow }
 
 type guard func(State, Event) bool
+
+func openTodoReady(e Event) bool { return openReady(e) && e.Snapshot.Todo }
 
 func openReady(e Event) bool { return e.Snapshot.State == "open" && e.Snapshot.Readiness == "Ready" }
 
@@ -95,17 +123,41 @@ func openReady(e Event) bool { return e.Snapshot.State == "open" && e.Snapshot.R
 func readyAllowed(e Event) bool { return e.Gate.Pass && e.allows("SetReady") }
 
 var guards = map[string]guard{
-	"T0": func(_ State, e Event) bool { return e.Snapshot.State == "open" && e.Snapshot.Readiness != "Ready" },
+	"T0": func(_ State, e Event) bool { return e.Snapshot.State == "open" && !openTodoReady(e) },
 	"T1": func(_ State, e Event) bool { return e.Snapshot.State == "closed" },
 	"T2": func(_ State, e Event) bool {
-		return openReady(e) && e.Trigger != nil && e.Trigger.setsReady() && readyAllowed(e)
+		return openTodoReady(e) && e.Trigger != nil && e.Trigger.setsReady() && readyAllowed(e)
 	},
-	"T3":  func(_ State, e Event) bool { return openReady(e) },
-	"T6":  func(_ State, e Event) bool { return e.setsReady() && readyAllowed(e) },
-	"T7":  func(_ State, e Event) bool { return e.setsReady() },
+	"T3": func(_ State, e Event) bool { return openTodoReady(e) },
+	"T4": func(s State, e Event) bool {
+		return backlogCheck(s, e) && (!e.Snapshot.Todo || len(s.Holds) > 0 || e.BodyFail)
+	},
+	"T5": func(s State, e Event) bool {
+		return backlogCheck(s, e) && e.Snapshot.Todo && len(s.Holds) == 0 && !e.BodyFail
+	},
+	"T6": func(s State, e Event) bool { return e.setsReady() && !parkedBacklog(s, e) && readyAllowed(e) },
+	"T7": func(s State, e Event) bool {
+		return refuses(s, e) && !e.BodyFail
+	},
+	"T56": func(s State, e Event) bool {
+		return refuses(s, e) && e.BodyFail
+	},
 	"T17": func(State, Event) bool { return true },
 	"T18": func(s State, e Event) bool { return e.ChildID == s.Child && s.Child != "" && e.Fault == "" },
 	"T35": func(_ State, e Event) bool { return e.Action == "closed" },
+}
+
+// backlogCheck is T4 and T5's trigger: an edit, a type change, a comment, or a Todo mark, as long as nothing
+// about Readiness takes the event first (T6, T7 and T56 run before them, and a Ready event is never theirs).
+func backlogCheck(s State, e Event) bool {
+	if e.Kind != KGitHubEvent || e.setsReady() || todoIgnored(s, e) || readFoundReady(s, e) {
+		return false
+	}
+	switch e.Action {
+	case "status_changed", "edited", "typed", "untyped", "created":
+		return true
+	}
+	return false
 }
 
 func rec(row, what string) Effect { return Effect{Op: OpRecord, Arg: what, Row: row} }
@@ -117,8 +169,11 @@ var Table = machine.Table[Stage, Kind, Effect]{
 		{ID: "T1", From: []Stage{Start}, Event: KStart, To: Closed, Reqs: []string{"ISSUE-R1", "ISSUE-R34", "ISSUE-R51"}},
 		{ID: "T2", From: []Stage{Start}, Event: KStart, To: Work, Reqs: []string{"ISSUE-R6", "ISSUE-R33", "ISSUE-R34", "ISSUE-R46"}},
 		{ID: "T3", From: []Stage{Start}, Event: KStart, To: Refinement, Reqs: []string{"ISSUE-R6", "ISSUE-R33", "ISSUE-R34", "ISSUE-R46", "ISSUE-R48"}},
+		{ID: "T4", From: []Stage{Backlog}, Event: KGitHubEvent, Reqs: []string{"ISSUE-R5"}},
+		{ID: "T5", From: []Stage{Backlog}, Event: KGitHubEvent, To: Refinement, Reqs: []string{"ISSUE-R5", "ISSUE-R27"}},
 		{ID: "T6", From: []Stage{Backlog, Refinement}, Event: KGitHubEvent, To: Work, Reqs: []string{"ISSUE-R6", "ISSUE-R33", "ISSUE-R37", "ISSUE-R46"}},
 		{ID: "T7", From: []Stage{Backlog, Refinement}, Event: KGitHubEvent, To: Refinement, Reqs: []string{"ISSUE-R6", "ISSUE-R33", "ISSUE-R37", "ISSUE-R46"}},
+		{ID: "T56", From: []Stage{Backlog, Refinement}, Event: KGitHubEvent, To: Backlog, Reqs: []string{"ISSUE-R6", "ISSUE-R37", "ISSUE-R33"}},
 		{ID: "T17", From: []Stage{Work}, Event: KEnterWork, Reqs: []string{"ISSUE-R12", "ISSUE-R33", "ISSUE-R38", "ISSUE-R18"}},
 		{ID: "T18", From: []Stage{Work}, Event: KChildEnded, To: Closure, Reqs: []string{"ISSUE-R13", "ISSUE-R35"}},
 		{ID: "T35", Event: KGitHubEvent, To: Closed, Reqs: []string{"ISSUE-R21", "ISSUE-R17", "ISSUE-R36"}},
@@ -132,7 +187,7 @@ var later = []struct {
 	from  []Stage
 	event Kind
 }{
-	{"T4 T5 T23 T39 T57", nil, KGitHubEvent}, {"T8 T9 T10 T11 T12 T13 T14 T15 T29 T30 T31 T32 T48 T58", nil, "run_result"},
+	{"T23 T39 T57", nil, KGitHubEvent}, {"T8 T9 T10 T11 T12 T13 T14 T15 T29 T30 T31 T32 T48 T58", nil, "run_result"},
 	{"T16 T40 T53 T54", nil, "recheck_dependency"}, {"T19 T52 T59 T61", nil, KChildEnded},
 	{"T20 T21 T22 T47", nil, "link_pr"}, {"T24", nil, "recheck_child"}, {"T25 T26 T27 T28 T33 T49 T50 T60", nil, "closure_checks"},
 	{"T34 T36 T37 T41", nil, KGitHubEvent}, {"T38", nil, "hand_back"}, {"T42 T43", nil, "timer"},
@@ -157,11 +212,11 @@ func ignored(s State, e Event) bool {
 	switch e.Kind {
 	case KGitHubEvent:
 		switch e.Action {
-		case "status_changed", "assigned", "unassigned", "labeled", "unlabeled", "milestoned", "pinned", "locked",
+		case "assigned", "unassigned", "labeled", "unlabeled", "milestoned", "pinned", "locked",
 			"unlocked", "unpinned", "demilestoned":
 			return true
 		}
-		if e.Readiness == "removed" || (e.setsReady() && (s.Stage == Work || s.Stage == Closure)) {
+		if todoIgnored(s, e) || parkedReady(s, e) || e.Readiness == "removed" || (e.setsReady() && (s.Stage == Work || s.Stage == Closure)) {
 			return true
 		}
 		return e.Action == "opened" || e.Action == "reopened" // after the start consumed its trigger, rule 11
@@ -175,13 +230,16 @@ func ignored(s State, e Event) bool {
 	return false
 }
 
+// parkedReady is the T45 pair issue_marked_ready in backlog without Todo.
+func parkedReady(s State, e Event) bool { return e.setsReady() && parkedBacklog(s, e) }
+
 func enterWork(s State, e Event) (State, []Effect) {
 	if s.Child != "" || !e.allows("StartBuild") {
 		return s, []Effect{rec("T17", "build_not_started")}
 	}
 	s.Build++ // skeleton: AllocateBuild's no-op, Build plus 1 (rule 14)
 	s.Child = ids.Build(s.Issue.Owner, s.Issue.Repo, s.Issue.N, s.Build)
-	return s, []Effect{{Op: OpSetStatus, Arg: "in_progress", Row: "T17"}, {Op: OpAllocateBuild, Row: "T17"}, {Op: OpStartChild, Arg: s.Child, Row: "T17"}}
+	return s, []Effect{{Op: OpAllocateBuild, Row: "T17"}, {Op: OpSetStatus, Arg: "in_progress", Row: "T17"}, {Op: OpStartChild, Arg: s.Child, Row: "T17"}}
 }
 
 // Apply is pure. It picks the first written row whose guard holds, then the ignore table, then a later row.
@@ -216,11 +274,23 @@ func Apply(s State, e Event) (State, []Effect, error) {
 	return s, nil, machine.ErrNoRow // rule 7
 }
 
+// backlogStep is T0's second half: T5 when the issue has Todo, no hold and a passing body, else T4.
+func backlogStep(s State, e Event) (State, []Effect) {
+	id := "T4"
+	if e.Snapshot.Todo && len(s.Holds) == 0 && !e.BodyFail {
+		id = "T5"
+	}
+	s, effs, _ := take(id, s, e)
+	return s, effs
+}
+
 func take(id string, s State, e Event) (State, []Effect, error) {
 	switch id {
 	case "T0":
 		s.Stage = Backlog
-		return s, []Effect{{Op: OpReadEdges, Row: id}, {Op: OpCheckBody, Row: id}}, nil
+		effs := []Effect{{Op: OpReadEdges, Row: id}} // CheckBody runs inside T4 or T5
+		s, more := backlogStep(s, e)                 // "then apply T4 or T5 to the same snapshot"
+		return s, append(effs, more...), nil
 	case "T1":
 		s.Stage = Closed
 		return s, []Effect{rec(id, "issue_ended"), {Op: OpEnd, Row: id}}, nil
@@ -232,9 +302,23 @@ func take(id string, s State, e Event) (State, []Effect, error) {
 		}
 		s, effs := enterWork(s, e)
 		return s, effs, nil
-	case "T3", "T7": // the refinement launch and comments are left for later
+	case "T4":
+		return s, []Effect{{Op: OpCheckBody, Row: id}, rec(id, "findings")}, nil
+	case "T5": // the refinement launch is left for later
+		s.Stage = Refinement
+		return s, []Effect{{Op: OpCheckBody, Row: id}, rec(id, "refinement_entered")}, nil
+	case "T7": // the refinement launch and comments are left for later
 		s.Stage = Refinement
 		return s, []Effect{rec(id, "refinement_entered")}, nil
+	case "T3": // as T7, or as T56 when CheckBody fails
+		s.Stage = Refinement
+		if e.BodyFail {
+			s.Stage = Backlog
+		}
+		return s, []Effect{rec(id, map[bool]string{false: "refinement_entered", true: "findings"}[e.BodyFail])}, nil
+	case "T56": // clearing Readiness and the comment are left for later
+		s.Stage = Backlog
+		return s, []Effect{rec(id, "findings")}, nil
 	case "T17":
 		s, effs := enterWork(s, e)
 		return s, effs, nil
