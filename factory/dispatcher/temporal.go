@@ -7,30 +7,54 @@ import (
 	"context"
 	"errors"
 
+	commonpb "go.temporal.io/api/common/v1"
 	enums "go.temporal.io/api/enums/v1"
 	"go.temporal.io/api/serviceerror"
+	taskqueuepb "go.temporal.io/api/taskqueue/v1"
+	"go.temporal.io/api/workflowservice/v1"
 	"go.temporal.io/sdk/client"
+	"go.temporal.io/sdk/converter"
 
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/signals"
 )
 
-// TemporalBackend sends requests with the real Temporal client.
-type TemporalBackend struct{ C client.Client }
+// TemporalBackend sends requests with the real Temporal client. The SDK has no public way to set a request ID
+// on a signal, so it calls the workflow service directly: the server drops a repeated request ID, which is
+// how a redelivered GitHub event stays one signal.
+type TemporalBackend struct {
+	C         client.Client
+	Namespace string
+}
 
 func (t TemporalBackend) Send(ctx context.Context, r signals.Request) error {
-	var err error
+	input, err := converter.GetDefaultDataConverter().ToPayloads(r.Payload)
+	if err != nil {
+		return err
+	}
 	if r.StartIfAbsent {
 		reuse := enums.WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE
 		if r.AllowDuplicate {
 			reuse = enums.WORKFLOW_ID_REUSE_POLICY_ALLOW_DUPLICATE
 		}
-		_, err = t.C.SignalWithStartWorkflow(ctx, r.WorkflowID, r.Signal, r.Payload, client.StartWorkflowOptions{
-			ID: r.WorkflowID, TaskQueue: r.TaskQueue,
-			WorkflowIDReusePolicy:    reuse,
-			WorkflowIDConflictPolicy: enums.WORKFLOW_ID_CONFLICT_POLICY_USE_EXISTING,
-		}, r.WorkflowType)
+		_, err = t.C.WorkflowService().SignalWithStartWorkflowExecution(ctx, &workflowservice.SignalWithStartWorkflowExecutionRequest{
+			Namespace:                t.Namespace,
+			RequestId:                r.RequestID,
+			WorkflowId:               r.WorkflowID,
+			WorkflowType:             &commonpb.WorkflowType{Name: r.WorkflowType},
+			TaskQueue:                &taskqueuepb.TaskQueue{Name: r.TaskQueue, Kind: enums.TASK_QUEUE_KIND_NORMAL},
+			SignalName:               r.Signal,
+			SignalInput:              input,
+			WorkflowIdReusePolicy:    reuse,
+			WorkflowIdConflictPolicy: enums.WORKFLOW_ID_CONFLICT_POLICY_USE_EXISTING,
+		})
 	} else {
-		err = t.C.SignalWorkflow(ctx, r.WorkflowID, "", r.Signal, r.Payload)
+		_, err = t.C.WorkflowService().SignalWorkflowExecution(ctx, &workflowservice.SignalWorkflowExecutionRequest{
+			Namespace:         t.Namespace,
+			RequestId:         r.RequestID,
+			WorkflowExecution: &commonpb.WorkflowExecution{WorkflowId: r.WorkflowID},
+			SignalName:        r.Signal,
+			Input:             input,
+		})
 	}
 	return classify(err)
 }

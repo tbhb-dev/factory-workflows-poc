@@ -97,7 +97,7 @@ func newDispatcher(addr, ns, parks, todo string) (*Dispatcher, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	return &Dispatcher{Rules: rules, TodoStatusID: todo, Backend: TemporalBackend{c}, Parks: FileParks{parks}, Log: slog.Default()}, c.Close, nil
+	return &Dispatcher{Rules: rules, TodoStatusID: todo, Backend: TemporalBackend{C: c, Namespace: ns}, Parks: FileParks{parks}, Log: slog.Default()}, c.Close, nil
 }
 
 func NewEvent(kind, delivery string, p obj) Event {

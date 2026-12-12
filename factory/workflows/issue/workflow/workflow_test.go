@@ -83,6 +83,30 @@ func TestDecideErrorIsAFault(t *testing.T) {
 	}
 }
 
+// TestRedeliveredEventAppliesOnce is S2: GitHub sends one delivery twice. The second send must not take a row
+// (it used to take T45 and record a github_event).
+func TestRedeliveredEventAppliesOnce(t *testing.T) {
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+	ia := iactivities.New()
+	workflow.Register(env, ia)
+	bworkflow.Register(env, bactivities.New())
+	env.SetStartWorkflowOptions(client.StartWorkflowOptions{ID: "issue/o/r/9002"})
+	opened := workflow.Signal{Delivery: "S2-D1", Kind: "issues", Action: "opened", Sender: "ann"}
+	env.RegisterDelayedCallback(func() { env.SignalWorkflow("github_event", opened) }, time.Second)
+	env.RegisterDelayedCallback(func() { env.SignalWorkflow("github_event", opened) }, 2*time.Second)
+	env.RegisterDelayedCallback(func() {
+		env.SignalWorkflow("github_event", workflow.Signal{Delivery: "S2-D2", Kind: "issues", Action: "closed", Sender: "ann"})
+	}, 3*time.Second)
+	env.ExecuteWorkflow("Issue")
+	if err := env.GetWorkflowError(); err != nil {
+		t.Fatal(err)
+	}
+	if n := ia.Events("github_event"); n != 0 {
+		t.Errorf("github_event (T45, the repeat) = %d, want 0", n)
+	}
+}
+
 // run sends the signals one second apart, ending with a close, and returns the build starts and the activities.
 func run(t *testing.T, sigs ...workflow.Signal) (builds int64, ia *iactivities.Activities) {
 	t.Helper()
