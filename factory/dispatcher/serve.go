@@ -49,14 +49,14 @@ func handle(ctx context.Context, d router, log *slog.Logger, kind, delivery stri
 // each only after Route returned (parked outcomes are recorded and acked; transient ones are nak'd).
 func serve(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
-	addr, ns, parks := commonFlags(fs)
+	addr, ns, parks, todo := commonFlags(fs)
 	natsURL := fs.String("nats", envOr("NATS_URL", "nats://127.0.0.1:4222"), "NATS URL (default $NATS_URL)")
 	durable := fs.String("durable", "dispatcher", "durable consumer name")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	log := slog.Default()
-	d, closeFn, err := newDispatcher(*addr, *ns, *parks)
+	d, closeFn, err := newDispatcher(*addr, *ns, *parks, *todo)
 	if err != nil {
 		return err
 	}
