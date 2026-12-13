@@ -40,8 +40,12 @@ type Options struct {
 	KeyPEM         []byte // the key, held in memory only; never logged
 	Repo           string // the one repository this client may touch; default Repo
 	StaticToken    string // tests only
-	HTTP           *http.Client
-	Now            func() time.Time
+	// The Work project's Status field, for SetIssueStatus: the project and field node IDs, and the option ID of
+	// each Status the workflow writes (in_progress, in_review). Unset, SetIssueStatus refuses to write.
+	StatusProjectID, StatusFieldID string
+	StatusOptions                  map[string]string
+	HTTP                           *http.Client
+	Now                            func() time.Time
 }
 
 // Client reads GitHub with an installation token and keeps the entity tag and snapshot of each read.

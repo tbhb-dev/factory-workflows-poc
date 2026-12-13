@@ -16,12 +16,16 @@ import (
 
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/contracts"
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/events"
+	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/github"
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/mode"
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/policy"
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/queues"
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/issue/activities"
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/issue/machine"
 )
+
+// ForceLive makes a test run in live mode: the test environment's namespace can't be set.
+var ForceLive bool
 
 // Signal is the dispatcher's github_event payload. The dispatcher doesn't send Readiness yet: the driver
 // reads it from Fields["readiness"] ("Ready" or "removed"). See the PR's open questions.
@@ -174,8 +178,12 @@ func (d *driver) exec(ctx workflow.Context, f machine.Effect) {
 		if writes[f.Op] && d.skeleton {
 			return // rule 2: a write or launch is a no-op in skeleton mode
 		}
+		var in any = map[string]any{"workflow": d.id}
+		if f.Op == machine.OpSetStatus { // the real SetIssueStatus needs the issue and the Status
+			in = github.StatusInput{Ref: d.ref(), Status: f.Arg}
+		}
 		if name := opActivity[f.Op]; name != "" {
-			_ = d.call(ctx, name, map[string]any{"workflow": d.id}, nil)
+			_ = d.call(ctx, name, in, nil)
 		}
 	}
 }
@@ -193,7 +201,7 @@ func issueRef(id string) contracts.Ref { // issue/<owner>/<repo>/<n>
 // start's trigger (rule 11).
 func Issue(ctx workflow.Context) error {
 	info := workflow.GetInfo(ctx)
-	d := &driver{skeleton: mode.FromNamespace(info.Namespace) == mode.Skeleton, id: info.WorkflowExecution.ID}
+	d := &driver{skeleton: !ForceLive && mode.FromNamespace(info.Namespace) == mode.Skeleton, id: info.WorkflowExecution.ID}
 	ch := workflow.GetSignalChannel(ctx, "github_event")
 	s := machine.State{Issue: issueRef(d.id), Stage: machine.Start}
 	// The UI (factory/ui) reads the machine state through this query. A query writes no history, so it does not change replay.
