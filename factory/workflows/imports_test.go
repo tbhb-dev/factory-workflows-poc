@@ -16,7 +16,7 @@ import (
 
 const module = "github.com/tbhb-dev/pr-workflow-spike/factory/workflows"
 
-var entities = []string{"issue", "build", "pr"}
+var entities = []string{"issue", "build", "pr", "plan"}
 
 // shared packages whose root may import only the standard library.
 var stdOnly = []string{"internal/machine", "internal/policy", "internal/ids", "internal/contracts"}

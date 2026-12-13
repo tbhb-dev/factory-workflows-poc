@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tony Burns
 
-// Command tbhbdev-workflows is the worker main. For the skeleton it registers the issue, build and PR
+// Command tbhbdev-workflows is the worker main. For the skeleton it registers the issue, build, PR and plan
 // workflows and every stub activity on each queue's worker.
 package main
 
@@ -33,6 +33,8 @@ import (
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/signals"
 	iactivities "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/issue/activities"
 	iworkflow "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/issue/workflow"
+	plactivities "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/plan/activities"
+	plworkflow "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/plan/workflow"
 	pactivities "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/pr/activities"
 	pworkflow "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/pr/workflow"
 )
@@ -42,6 +44,7 @@ func register(w worker.Registry, ia *iactivities.Activities, ba *bactivities.Act
 	iworkflow.Register(w, ia)
 	bworkflow.Register(w, ba)
 	pworkflow.Register(w, pa)
+	plworkflow.Register(w, plactivities.New()) // planner-only names; the shared ones come from the stubs above
 	w.RegisterActivityWithOptions(eng.Decide, activity.RegisterOptions{Name: policy.DecideName})
 }
 

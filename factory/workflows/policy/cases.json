@@ -714,5 +714,89 @@
    "pr_author_kind": "agent"
   },
   "want": "allow"
+ },
+ {
+  "name": "plan_pool_admitted_inside_share",
+  "principal": "Workflow:plan",
+  "action": "AdmitPlan",
+  "resource": "PlanPool:I_kwDOpool",
+  "context": {
+   "canary": {
+    "bucket": 3,
+    "share": 10,
+    "bot_share": 0
+   }
+  },
+  "want": "allow",
+  "reason": "admit-plan"
+ },
+ {
+  "name": "plan_pool_left_to_loop_outside_share",
+  "principal": "Workflow:plan",
+  "action": "AdmitPlan",
+  "resource": "PlanPool:I_kwDOpool",
+  "context": {
+   "canary": {
+    "bucket": 3,
+    "share": 0,
+    "bot_share": 0
+   }
+  },
+  "want": "deny"
+ },
+ {
+  "name": "plan_launch_with_brief",
+  "principal": "Workflow:plan",
+  "action": "LaunchPlan",
+  "resource": "PlanPool:I_kwDOpool",
+  "context": {
+   "brief": "h1",
+   "profile": "plan"
+  },
+  "want": "allow",
+  "reason": "launch-plan"
+ },
+ {
+  "name": "plan_launch_without_brief_denied",
+  "principal": "Workflow:plan",
+  "action": "LaunchPlan",
+  "resource": "PlanPool:I_kwDOpool",
+  "context": {
+   "brief": "",
+   "profile": "plan"
+  },
+  "want": "deny"
+ },
+ {
+  "name": "plan_launch_by_issue_denied",
+  "principal": "Workflow:issue",
+  "action": "LaunchPlan",
+  "resource": "PlanPool:I_kwDOpool",
+  "context": {
+   "brief": "h1",
+   "profile": "plan"
+  },
+  "want": "deny"
+ },
+ {
+  "name": "incident_releases_plan_hold",
+  "principal": "Workflow:incident",
+  "action": "ReleaseHold",
+  "resource": "PlanPool:I_kwDOpool",
+  "context": {
+   "hold": "incident"
+  },
+  "want": "allow",
+  "reason": "incident-resolves"
+ },
+ {
+  "name": "planner_cannot_release_its_own_hold",
+  "principal": "Workflow:plan",
+  "action": "ReleaseHold",
+  "resource": "PlanPool:I_kwDOpool",
+  "context": {
+   "hold": "incident"
+  },
+  "want": "deny"
  }
 ]

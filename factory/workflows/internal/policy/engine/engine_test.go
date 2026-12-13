@@ -92,6 +92,7 @@ func TestContexts(t *testing.T) {
 	person := policy.Ref{Type: "Person", ID: "ann"}
 	run := policy.Ref{Type: "Run", ID: "r1"}
 	issue := policy.Ref{Type: "Issue", ID: "o/r#2"}
+	pool := policy.Ref{Type: "PlanPool", ID: "I_kwDOpool"}
 	runAttrs := map[policy.Ref]map[string]any{run: {"purpose": "refinement", "family": "x"}, issue: {"type": "Feature"}, pr: {"author": "a", "author_kind": "agent", "maker_family": "x"}}
 	str := "agent"
 	no := false
@@ -121,6 +122,9 @@ func TestContexts(t *testing.T) {
 		{policy.HandBack, person, pr, policy.HandBackContext{}},
 		{policy.HandleFault, wf("pr"), pr, policy.HandleFaultContext{}},
 		{policy.ApplyChange, wf("issue"), issue, policy.ApplyChangeContext{Hosts: []string{}}},
+		{policy.AdmitPlan, wf("plan"), pool, policy.AdmitPlanContext{}},
+		{policy.LaunchPlan, wf("plan"), pool, policy.LaunchPlanContext{}},
+		{policy.ReleaseHold, wf("incident"), pool, policy.ReleaseHoldContext{}},
 	} {
 		if err := e.Validate(policy.Request{Principal: c.p, Action: c.action, Resource: c.r, Attrs: runAttrs, Context: c.context}); err != nil {
 			t.Errorf("%s %T: %v", c.action, c.context, err)

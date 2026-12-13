@@ -102,6 +102,14 @@ type ApplyChangeContext struct {
 	PlanDigest string   `json:"plan_digest"`
 }
 
+type AdmitPlanContext struct {
+	Canary Canary `json:"canary"`
+}
+type LaunchPlanContext struct {
+	Brief   string `json:"brief"`
+	Profile string `json:"profile"`
+}
+
 // EmptyContext is the context of ClosePR and HoldWork, which carry only approvals.
 type EmptyContext struct{}
 
@@ -127,4 +135,6 @@ const (
 	HandBack          Action = "HandBack"
 	HandleFault       Action = "HandleFault"
 	ApplyChange       Action = "ApplyChange"
+	AdmitPlan         Action = "AdmitPlan"
+	LaunchPlan        Action = "LaunchPlan"
 )
