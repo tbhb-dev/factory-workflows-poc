@@ -108,7 +108,10 @@ func (s State) ours(e Event) bool { return e.RunKey != "" && e.RunKey == s.RunKe
 type guard func(State, Event) bool
 
 func guardOf(id string) (guard, bool) {
-	g, ok := guards[id]
+	if g, ok := guards[id]; ok {
+		return g, ok
+	}
+	g, ok := runGuards[id]
 	return g, ok
 }
 
@@ -140,7 +143,7 @@ var Table = machine.Table[Stage, Kind, Effect]{Rows: append([]machine.Row[Stage,
 	row("T24", anyOpen, KTerminalFault, "", "PLAN-R12", "PLAN-R17"),
 	row("T25", anyOpen, KClearIncident, "", "PLAN-R12", "PLAN-R17"),
 	row("T29", anyOpen, "", "", "PLAN-R15", "PLAN-R12"), // the ignore table, in ignored
-}, laterRows()...)}
+}, append(runRows, laterRows()...)...)}
 
 // later names the designed rows this slice leaves for later. Each records its event and does nothing else.
 //
@@ -182,8 +185,6 @@ var later = []struct {
 	{"T51 T49 T50", []Stage{HandingBack}, KTransferResult}, {"T27", nil, KUnresolvedTimer}, {"T28", nil, KStallTimer},
 	{"T30", []Stage{Syncing}, KBatchTimer}, {"T37 T38", []Stage{Syncing}, KNextChange}, {"T39", []Stage{Syncing}, KMilestoneResult},
 	{"T31", nil, KReceipt}, {"T45 T46 T47 T48", nil, KRequestCheck},
-	{"T10 T11", idle, KWake}, {"T12 T13 T14", inPlan, KLaunchResult}, {"T12 T42 T43", inPlan, KLookupResult},
-	{"T44", nil, KLookupResult}, {"T32", inPlan, KAgeTimer},
 	{"T35", nil, KLaunchResult}, {"T35", nil, KRunResult}, {"T35", nil, KLookupResult},
 }
 
@@ -220,8 +221,11 @@ func arm(row, name string, at time.Time) Effect {
 	return Effect{Op: OpArm, Arg: name, Row: row, At: at}
 }
 
-// Apply is pure. Rule 12 comes first, then the first written row whose guard holds, the ignore table, a later row.
+// Apply is pure. Rule 10 comes first, then the first written row whose guard holds, the ignore table, a later row.
 func Apply(s State, e Event) (State, []Effect, error) {
+	if ns, effs, ok := lostReply(s, e); ok {
+		return ns, effs, nil
+	}
 	if e.Kind == KWake && len(e.Faults) > 0 && !s.held() { // rule 12: a bad goal mapping raises F3 and holds
 		s, effs := fault(s, "F3/goal_mapping/"+strings.Join(e.Faults, ","))
 		return s, effs, nil
@@ -283,5 +287,5 @@ func take(r machine.Row[Stage, Kind, Effect], s State, e Event) (State, []Effect
 		}
 		return s, effs, nil
 	}
-	return s, nil, machine.ErrNoRow
+	return takeRun(id, s, e)
 }
