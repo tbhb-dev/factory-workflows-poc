@@ -281,6 +281,19 @@ func (c *Client) ReadPR(ctx context.Context, in github.ReadInput) (github.PRSnap
 	} else {
 		return github.PRSnapshot{}, err
 	}
+	var reviews []struct {
+		User     struct{ Login string }
+		State    string
+		CommitID string `json:"commit_id"`
+	}
+	if b, _, _, err := c.get(ctx, path+"/reviews?per_page=100", ""); err != nil {
+		return github.PRSnapshot{}, err
+	} else if err := json.Unmarshal(b, &reviews); err != nil {
+		return github.PRSnapshot{}, errors.New("github: bad reviews response")
+	}
+	for _, r := range reviews {
+		s.Reviews = append(s.Reviews, github.Review{Author: r.User.Login, State: r.State, Head: r.CommitID})
+	}
 	for _, l := range s.Labels {
 		if l == "skip_workflow" {
 			s.LabelBy = c.labelBy(ctx, root, n)

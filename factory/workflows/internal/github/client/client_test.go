@@ -41,6 +41,7 @@ func server(t *testing.T, hits *atomic.Int32) *Client {
 	serve("/repos/tbhb-dev/factory-workflows-poc/issues/5", `"i1"`, issueJSON)
 	serve("/repos/tbhb-dev/factory-workflows-poc/pulls/7", `"p1"`, prJSON)
 	serve("/repos/tbhb-dev/factory-workflows-poc/pulls/7/files", "", filesJSON)
+	serve("/repos/tbhb-dev/factory-workflows-poc/pulls/7/reviews", "", `[]`)
 	serve("/repos/tbhb-dev/factory-workflows-poc/issues/7/timeline", "", timelineJSON)
 	s := httptest.NewServer(h)
 	t.Cleanup(s.Close)
@@ -89,6 +90,43 @@ func TestOtherRepoRefused(t *testing.T) {
 	c := server(t, &hits)
 	if _, err := c.ReadPR(context.Background(), github.ReadInput{Ref: "tbhb-dev/other#7"}); err == nil || hits.Load() != 0 {
 		t.Errorf("err = %v, hits = %d; want a refusal before any request", err, hits.Load())
+	}
+}
+
+// The PoC's one repository is the default: a client built without Options.Repo reads its merged and closed PRs,
+// with their reviews (S5 of the first live validation: the read was refused and the workflow saw an empty snapshot).
+func TestReadPRPoCRepoMergedAndClosed(t *testing.T) {
+	const root = "/repos/tbhb-dev/factory-workflows-poc"
+	h := http.NewServeMux()
+	body := func(path, body string) {
+		h.HandleFunc(path, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) })
+	}
+	body(root+"/pulls/8", `{"state":"closed","merged":true,"updated_at":"2026-12-12T01:00:00Z","user":{"login":"tbhb-dev-spike[bot]"},
+		"head":{"sha":"m3rg3d","ref":"agent/x"},"base":{"ref":"main"},"labels":[{"name":"ready"}]}`)
+	body(root+"/pulls/8/files", `[]`)
+	body(root+"/pulls/8/reviews", `[{"user":{"login":"reviewer[bot]"},"state":"APPROVED","commit_id":"m3rg3d"}]`)
+	body(root+"/pulls/9", `{"state":"closed","merged":false,"updated_at":"2026-12-12T01:00:00Z","user":{"login":"ann"},
+		"head":{"sha":"cl0s3d","ref":"feature"},"base":{"ref":"main"},"labels":[]}`)
+	body(root+"/pulls/9/files", `[]`)
+	body(root+"/pulls/9/reviews", `[]`)
+	s := httptest.NewServer(h)
+	t.Cleanup(s.Close)
+	c := New(Options{BaseURL: s.URL, StaticToken: "test"})
+
+	m, err := c.ReadPR(context.Background(), github.ReadInput{Ref: "tbhb-dev/factory-workflows-poc#8"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !m.Merged || !m.Closed || m.Head != "m3rg3d" || !slices.Equal(m.Labels, []string{"ready"}) ||
+		len(m.Reviews) != 1 || m.Reviews[0] != (github.Review{Author: "reviewer[bot]", State: "APPROVED", Head: "m3rg3d"}) {
+		t.Errorf("merged snapshot = %+v", m)
+	}
+	x, err := c.ReadPR(context.Background(), github.ReadInput{Ref: "tbhb-dev/factory-workflows-poc#9"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if x.Merged || !x.Closed || x.Head != "cl0s3d" || len(x.Reviews) != 0 {
+		t.Errorf("closed snapshot = %+v", x)
 	}
 }
 
