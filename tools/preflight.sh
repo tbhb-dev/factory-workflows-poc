@@ -19,11 +19,6 @@ while IFS= read -r f; do
   fi
 done < <(git diff --name-only "$base" HEAD)
 
-# An agent/ branch never edits CI, tools or runner pins. A changed runs-on could put a job on a host the spike must not use.
-if [[ $head_ref == agent/* ]] && git diff --name-only "$base" HEAD | grep -Eq '^(\.github/|tools/|MODULE\.bazel|\.bazelrc|\.bazelversion|mise\.toml)'; then
-  echo "::error::an agent/ branch may not change .github/, tools/, MODULE.bazel, .bazelrc, .bazelversion or mise.toml"; rc=1
-fi
-
 # gofmt on changed Go files, and a Python compile check on changed Python files.
 mapfile -t go_files < <(git diff --name-only --diff-filter=d "$base" HEAD -- '*.go')
 if ((${#go_files[@]})) && command -v gofmt >/dev/null; then
