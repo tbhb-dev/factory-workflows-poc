@@ -4,6 +4,7 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/mock"
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/testsuite"
@@ -22,6 +24,8 @@ import (
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/ownership"
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/policy/engine"
 	iactivities "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/issue/activities"
+	plmachine "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/plan/machine"
+	plworkflow "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/plan/workflow"
 	pactivities "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/pr/activities"
 	pworkflow "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/pr/workflow"
 )
@@ -221,5 +225,54 @@ func TestIssueRealWritesRegisterEachNameOnce(t *testing.T) {
 		if status && len(ireal.Names()) != 3 || !status && slices.Contains(ireal.Names(), "SetIssueStatus") {
 			t.Errorf("status=%v: names = %v", status, ireal.Names())
 		}
+	}
+}
+
+// TestPlanOnTheRealEngine runs a skeleton Plan registered as the worker main does, on the real policy engine. A
+// bad goal mapping takes F3 and its hold (PLAN-R16); the incident workflow's clear passes ReleaseHold and T25
+// lifts it (PLAN-R12); the next read launches under LaunchPlan, and the simulated launch is confirmed (T12).
+func TestPlanOnTheRealEngine(t *testing.T) {
+	eng, err := engine.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+	ia, ba, pa := iactivities.New(), bactivities.New(), pactivities.New()
+	ia.RealDecide, ia.Skip, ba.Skip, pa.RealDecide = true, pactivities.SharedNames, pactivities.SharedNames, true
+	reg := &onceRegistry{Registry: env, t: t, seen: map[string]bool{}}
+	register(reg, ia, ba, pa, eng)
+	pa.RegisterShared(reg)
+	read := func(goals []string) map[string]any {
+		r := plmachine.Read{Issues: map[string]plmachine.Issue{"x": {ID: "x", Type: "Task"}},
+			Plans: []plmachine.Plan{{ID: "P1", Slug: "p", Priority: 1, Lifecycle: "active", Links: []string{"x"}}},
+			Goals: []plmachine.Goal{{ID: "G1", Rank: 1, Plans: goals}}}
+		var m map[string]any
+		b, _ := json.Marshal(r)
+		_ = json.Unmarshal(b, &m)
+		return m
+	}
+	env.OnActivity("ReadPlan", mock.Anything, mock.Anything).Return(read(nil), nil).Once()
+	env.OnActivity("ReadPlan", mock.Anything, mock.Anything).Return(read([]string{"P1"}), nil)
+	env.SetStartWorkflowOptions(client.StartWorkflowOptions{ID: "plan/I_1"})
+	var held, after plmachine.State
+	query := func(s *plmachine.State) {
+		if v, err := env.QueryWorkflow("state"); err == nil {
+			_ = v.Get(s)
+		}
+	}
+	env.RegisterDelayedCallback(func() { env.SignalWorkflow("recheck_plan", plworkflow.Recheck{Tracker: "I_1", ChangeID: "c1"}) }, time.Second)
+	env.RegisterDelayedCallback(func() { query(&held) }, 2*time.Second)
+	env.RegisterDelayedCallback(func() {
+		env.SignalWorkflow("clear_incident", plworkflow.Clear{Actor: "incident", Key: "F3/goal_mapping/missing:P1", Pass: true})
+	}, 3*time.Second)
+	env.RegisterDelayedCallback(func() { query(&after) }, 4*time.Second)
+	env.RegisterDelayedCallback(env.CancelWorkflow, 5*time.Second)
+	env.ExecuteWorkflow("Plan")
+	if len(held.Incidents) != 1 || held.Stage != plmachine.Paused {
+		t.Errorf("PLAN-R16/goal_mapping_hold: %+v", held)
+	}
+	if len(after.Incidents) != 0 || after.Stage != plmachine.Planning || !after.Confirmed {
+		t.Errorf("PLAN-R12/authorized_clear then launch: %+v", after)
 	}
 }

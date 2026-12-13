@@ -15,6 +15,7 @@ import (
 
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/events"
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/mode"
+	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/ownership"
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/policy"
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/queues"
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/runs"
@@ -81,8 +82,8 @@ func (d *driver) call(ctx workflow.Context, name string, in, out any) error {
 
 var planner = policy.Ref{Type: "Workflow", ID: "plan"}
 
-func (d *driver) decide(ctx workflow.Context, principal policy.Ref, action string, c map[string]any) policy.Decision {
-	r := policy.Request{Principal: principal, Action: policy.Action(action),
+func (d *driver) decide(ctx workflow.Context, principal policy.Ref, action policy.Action, c any) policy.Decision {
+	r := policy.Request{Principal: principal, Action: action,
 		Resource: policy.Ref{Type: "PlanPool", ID: d.s.Tracker}, Context: c}
 	var dec policy.Decision
 	if err := d.call(ctx, policy.DecideName, r, &dec); err != nil {
@@ -92,8 +93,7 @@ func (d *driver) decide(ctx workflow.Context, principal policy.Ref, action strin
 }
 
 // owner is rule 1 for a live start: read ownership; on absence ask AdmitPlan and record workflow on allow, loop
-// otherwise. Until the PlanPool actions are in the Cedar schema, AdmitPlan answers deny, so a live pool stays
-// with the loop.
+// otherwise. The canary share for pools is 0 until the operator sets one, so a live pool stays with the loop.
 func (d *driver) owner(ctx workflow.Context) string {
 	key := "plan/" + d.s.Tracker
 	var o activities.Owner
@@ -103,7 +103,7 @@ func (d *driver) owner(ctx workflow.Context) string {
 		return o.Owner
 	}
 	o.Owner = "loop"
-	if d.decide(ctx, planner, "AdmitPlan", nil).Outcome == policy.Allow {
+	if d.decide(ctx, planner, policy.AdmitPlan, policy.AdmitPlanContext{Canary: policy.Canary{Bucket: int64(ownership.Bucket(key))}}).Outcome == policy.Allow {
 		o.Owner = "workflow"
 	}
 	_ = d.call(ctx, "RecordOwnership", map[string]any{"key": key, "owner": o.Owner}, nil)
@@ -137,7 +137,7 @@ func (d *driver) onWake(ctx workflow.Context) {
 	probe := e
 	probe.Answers = map[string]policy.Decision{"LaunchPlan": {Outcome: policy.Allow}}
 	if _, effs, _ := machine.Apply(d.s, probe); slices.ContainsFunc(effs, func(f machine.Effect) bool { return f.Op == machine.OpLaunch }) {
-		e.Answers = map[string]policy.Decision{"LaunchPlan": d.decide(ctx, planner, "LaunchPlan", map[string]any{"brief": e.Hash, "profile": "plan"})}
+		e.Answers = map[string]policy.Decision{"LaunchPlan": d.decide(ctx, planner, policy.LaunchPlan, policy.LaunchPlanContext{Brief: e.Hash, Profile: "plan"})}
 	}
 	d.apply(ctx, e)
 }
@@ -270,7 +270,7 @@ func Plan(ctx workflow.Context) error {
 			var cl Clear
 			c.Receive(ctx, &cl)
 			actor := policy.Ref{Type: "Workflow", ID: cl.Actor} // T25: the authenticated incident actor
-			ans := map[string]policy.Decision{"ReleaseHold": d.decide(ctx, actor, "ReleaseHold", map[string]any{"hold": "incident"})}
+			ans := map[string]policy.Decision{"ReleaseHold": d.decide(ctx, actor, policy.ReleaseHold, policy.ReleaseHoldContext{Hold: "incident"})}
 			d.apply(ctx, machine.Event{Kind: machine.KClearIncident, Key: cl.Key, Detector: cl.Pass, Answers: ans})
 		})
 		for _, t := range d.timers {

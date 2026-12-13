@@ -14,6 +14,8 @@ namespace Factory {
   entity Issue in [Repo] {
     type: String,
   };
+  // A planner pool, keyed by its tracking Initiative's node ID.
+  entity PlanPool;
   entity PR in [Repo] {
     author: String,
     author_kind: String,
@@ -136,7 +138,7 @@ namespace Factory {
   };
   action ReleaseHold appliesTo {
     principal: [Person, Session, Workflow],
-    resource: [Issue, PR],
+    resource: [Issue, PR, PlanPool],
     context: { approvals: Set<String>, hold: String },
   };
   action HandBack appliesTo {
@@ -148,7 +150,7 @@ namespace Factory {
   // Every workflow's terminal faults.
   action HandleFault appliesTo {
     principal: Workflow,
-    resource: [Issue, PR],
+    resource: [Issue, PR, PlanPool],
     context: { approvals: Set<String>, fault_class: String, has_owner: Bool },
   };
 
@@ -164,5 +166,17 @@ namespace Factory {
       merged: Bool,
       plan_digest: String,
     },
+  };
+
+  // The planner (workflows/plan/policies.md). The other planner gates come with their rows.
+  action AdmitPlan appliesTo {
+    principal: Workflow,
+    resource: PlanPool,
+    context: { approvals: Set<String>, canary: Canary },
+  };
+  action LaunchPlan appliesTo {
+    principal: Workflow,
+    resource: PlanPool,
+    context: { approvals: Set<String>, brief: String, profile: String },
   };
 }
