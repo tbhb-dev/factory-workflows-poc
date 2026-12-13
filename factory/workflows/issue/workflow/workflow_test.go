@@ -4,6 +4,8 @@
 package workflow_test
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -14,6 +16,7 @@ import (
 
 	bactivities "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/build/activities"
 	bworkflow "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/build/workflow"
+	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/github"
 	iactivities "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/issue/activities"
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/issue/workflow"
 )
@@ -191,4 +194,42 @@ func TestTodoGatesTheBuild(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestLiveStatusWritesCarryTheIssue: in live mode SetIssueStatus gets the issue and the Status the row names,
+// not the bare workflow ID that the stub ignored. Skeleton mode still writes nothing.
+func TestLiveStatusWritesCarryTheIssue(t *testing.T) {
+	for _, live := range []bool{true, false} {
+		workflow.ForceLive = live
+		var suite testsuite.WorkflowTestSuite
+		env := suite.NewTestWorkflowEnvironment()
+		ia := iactivities.New()
+		workflow.Register(env, ia)
+		bworkflow.Register(env, bactivities.New())
+		var got []github.StatusInput
+		env.OnActivity("SetIssueStatus", mock.Anything, mock.Anything).Return(
+			func(_ context.Context, in any) (any, error) { // the stub's signature; the input arrives as a decoded map
+				var si github.StatusInput
+				b, _ := json.Marshal(in)
+				_ = json.Unmarshal(b, &si)
+				got = append(got, si)
+				return nil, nil
+			})
+		env.SetStartWorkflowOptions(client.StartWorkflowOptions{ID: "issue/o/r/5"})
+		todoReady := map[string]string{"readiness": "Ready", "todo": "true"}
+		env.RegisterDelayedCallback(func() { env.SignalWorkflow("github_event", sig("d1", "edited", todoReady)) }, time.Second)
+		env.RegisterDelayedCallback(func() { env.SignalWorkflow("github_event", sig("d2", "closed", nil)) }, 2*time.Second)
+		env.ExecuteWorkflow("Issue")
+		if err := env.GetWorkflowError(); err != nil {
+			t.Fatal(err)
+		}
+		want := []github.StatusInput{{Ref: "o/r#5", Status: "in_progress"}, {Ref: "o/r#5", Status: "in_review"}}
+		if !live {
+			want = nil
+		}
+		if len(got) != len(want) || (live && (got[0] != want[0] || got[1] != want[1])) {
+			t.Errorf("live=%v: SetIssueStatus inputs = %+v, want %+v", live, got, want)
+		}
+	}
+	workflow.ForceLive = false
 }
