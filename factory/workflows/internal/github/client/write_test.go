@@ -109,7 +109,7 @@ func TestEnqueuePR(t *testing.T) {
 }
 
 func TestRepoOptionGuardsReads(t *testing.T) {
-	c, _ := fake(t, `[]`, "aaa")
+	c := New(Options{StaticToken: "t", Repo: "tbhb-dev/other"})
 	if _, err := c.ReadPR(context.Background(), github.ReadInput{Ref: Repo + "#9"}); err == nil {
 		t.Error("a client set to another repository must refuse the default one")
 	}

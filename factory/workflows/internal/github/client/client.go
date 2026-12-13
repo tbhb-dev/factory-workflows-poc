@@ -27,8 +27,8 @@ import (
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/github"
 )
 
-// Repo is the repository a client may touch unless Options.Repo names another.
-const Repo = "tbhb-dev/tbhbdev-testing"
+// Repo is the PoC's only target and the one source of the default: workflows and run launcher read it too.
+const Repo = "tbhb-dev/factory-workflows-poc"
 
 // agentPrefix marks the branch of a PR that an agent run opened.
 const agentPrefix = "agent/" // a PR from a branch agent/... is an agent's
