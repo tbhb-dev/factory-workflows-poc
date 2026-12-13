@@ -14,7 +14,7 @@ import (
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/github"
 )
 
-// Recorded-shape responses for tbhb-dev/tbhbdev-testing, trimmed to the fields the reads use. No live run
+// Recorded-shape responses for tbhb-dev/factory-workflows-poc, trimmed to the fields the reads use. No live run
 // had App credentials, so these stand in for the live reads.
 const (
 	issueJSON = `{"state":"open","state_reason":null,"body":"hello","updated_at":"2026-12-12T00:00:00Z","type":{"name":"Feature"}}`
@@ -38,10 +38,10 @@ func server(t *testing.T, hits *atomic.Int32) *Client {
 			_, _ = w.Write([]byte(body))
 		})
 	}
-	serve("/repos/tbhb-dev/tbhbdev-testing/issues/5", `"i1"`, issueJSON)
-	serve("/repos/tbhb-dev/tbhbdev-testing/pulls/7", `"p1"`, prJSON)
-	serve("/repos/tbhb-dev/tbhbdev-testing/pulls/7/files", "", filesJSON)
-	serve("/repos/tbhb-dev/tbhbdev-testing/issues/7/timeline", "", timelineJSON)
+	serve("/repos/tbhb-dev/factory-workflows-poc/issues/5", `"i1"`, issueJSON)
+	serve("/repos/tbhb-dev/factory-workflows-poc/pulls/7", `"p1"`, prJSON)
+	serve("/repos/tbhb-dev/factory-workflows-poc/pulls/7/files", "", filesJSON)
+	serve("/repos/tbhb-dev/factory-workflows-poc/issues/7/timeline", "", timelineJSON)
 	s := httptest.NewServer(h)
 	t.Cleanup(s.Close)
 	return New(Options{BaseURL: s.URL, StaticToken: "test"})
@@ -89,5 +89,25 @@ func TestOtherRepoRefused(t *testing.T) {
 	c := server(t, &hits)
 	if _, err := c.ReadPR(context.Background(), github.ReadInput{Ref: "tbhb-dev/other#7"}); err == nil || hits.Load() != 0 {
 		t.Errorf("err = %v, hits = %d; want a refusal before any request", err, hits.Load())
+	}
+}
+
+func TestDefaultTargetIsThePoCRepo(t *testing.T) {
+	if Repo != "tbhb-dev/factory-workflows-poc" {
+		t.Errorf("Repo = %q", Repo)
+	}
+	if got := New(Options{StaticToken: "test"}).o.Repo; got != "tbhb-dev/factory-workflows-poc" {
+		t.Errorf("default client target = %q", got)
+	}
+}
+
+func TestOldTestRepoIsRefused(t *testing.T) {
+	var hits atomic.Int32
+	c := server(t, &hits)
+	if _, err := c.ReadIssue(context.Background(), github.ReadInput{Ref: "tbhb-dev/tbhbdev-testing#5"}); err == nil {
+		t.Error("a reference in tbhbdev-testing was accepted")
+	}
+	if hits.Load() != 0 {
+		t.Error("a request left for tbhbdev-testing")
 	}
 }
