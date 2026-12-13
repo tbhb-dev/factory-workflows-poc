@@ -11,6 +11,9 @@ S=$SPIKE_STATE_DIR; D=$S/deploy; B=$S/builds
 DEPLOYMENT=${SPIKE_DEPLOYMENT:-tbhbdev-workflows}
 export SPIKE_DEPLOYMENT=$DEPLOYMENT
 INSTANCES="edge dispatcher workflows ui"
+# The Temporal namespace of the deployed stack. A name ending in -live runs the workflows in live mode (real reads, writes
+# and runs); any other, `default` included, runs the skeleton: Build is an empty stub and PR.review never runs.
+NAMESPACE=${SPIKE_NAMESPACE:-workflows-live}
 TADDR=${TEMPORAL_ADDRESS:-127.0.0.1:${SPIKE_TEMPORAL_PORT:-7233}}
 mkdir -p "$D" "$B" "$S/run" "$S/logs"
 
@@ -46,22 +49,22 @@ start_inst() { # instance build-id: the instance's process, as that build; "drai
       >>"$S/logs/edge.log" 2>&1 & ;;
   dispatcher)
     SPIKE_BUILD_ID=$id nohup "$B/$id/dispatcher" serve --temporal "$TADDR" --nats "${NATS_URL:-nats://127.0.0.1:4222}" \
-      --parks "$S/parks" >>"$S/logs/dispatcher.log" 2>&1 & ;;
+      --parks "$S/parks" --namespace "$NAMESPACE" >>"$S/logs/dispatcher.log" 2>&1 & ;;
   workflows)
-    SPIKE_BUILD_ID=$id nohup "$B/$id/tbhbdev-workflows" --addr "$TADDR" >>"$S/logs/workflows.log" 2>&1 & ;;
+    SPIKE_BUILD_ID=$id nohup "$B/$id/tbhbdev-workflows" --addr "$TADDR" --namespace "$NAMESPACE" >>"$S/logs/workflows.log" 2>&1 & ;;
   ui)
     [ -n "$(ui_bin "$id")" ] || { log "build $id has no ui binary; ui not started"; return 0; }
-    SPIKE_BUILD_ID=$id nohup "$B/$id/ui" --addr "127.0.0.1:${SPIKE_UI_PORT:-8190}" --temporal "$TADDR" \
+    SPIKE_BUILD_ID=$id nohup "$B/$id/ui" --addr "127.0.0.1:${SPIKE_UI_PORT:-8190}" --temporal "$TADDR" --namespace "$NAMESPACE" \
       >>"$S/logs/ui.log" 2>&1 & ;;
   drain-workflows)
     pidf=$S/run/drain-workflows-$id.pid
-    SPIKE_BUILD_ID=$id nohup "$B/$id/tbhbdev-workflows" --addr "$TADDR" >>"$S/logs/drain-workflows-$id.log" 2>&1 & ;;
+    SPIKE_BUILD_ID=$id nohup "$B/$id/tbhbdev-workflows" --addr "$TADDR" --namespace "$NAMESPACE" >>"$S/logs/drain-workflows-$id.log" 2>&1 & ;;
   esac
   echo $! >"$pidf"; log "started $inst on build $id pid $!"
 }
 wait_pollers() { # build id: the build's workflow task queue lists pollers (a versioned worker is described by its version)
   for _ in $(seq 40); do
-    tcli worker deployment describe-version --deployment-name "$DEPLOYMENT" --build-id "$1" 2>/dev/null | grep -qE '^[[:space:]]+workflows[[:space:]]+workflow' && return 0
+    tcli worker deployment describe-version --namespace "$NAMESPACE" --deployment-name "$DEPLOYMENT" --build-id "$1" 2>/dev/null | grep -qE '^[[:space:]]+workflows[[:space:]]+workflow' && return 0
     sleep 1
   done
   return 1
@@ -91,10 +94,16 @@ restore_old() { # old-id: stop the new build, start OLD's instances again (nothi
   fi
 }
 
+ensure_namespace() { # a fresh namespace has no workflows: create it once (a dev server has only `default`)
+  tcli operator namespace describe "$NAMESPACE" >/dev/null 2>&1 && return 0
+  tcli operator namespace create "$NAMESPACE" >>"$S/logs/deploy.log" 2>&1 && log "created Temporal namespace $NAMESPACE"
+}
+
 # cutover NEW_ID: make NEW_ID the current build. Used for a deploy and, with the previous id, for a rollback.
 cutover() {
   local new=$1 old; old=$(cat "$D/current" 2>/dev/null || true)
   has_build "$new" || { log "build $new is missing tbhbdev-events, dispatcher or tbhbdev-workflows; it is not started"; return 1; }
+  ensure_namespace || { log "cannot create Temporal namespace $NAMESPACE"; return 1; }
   # A drainer already running for NEW (a rollback target) is replaced by the full worker below.
   stop_pid "$S/run/drain-workflows-$new.pid"
   if [ "$old" = "$new" ]; then log "build $new is already current; restarting"; fi
@@ -117,7 +126,7 @@ cutover() {
     log "build $new: the webhook listener or the dispatcher subscription did not come up; stopping it"
     restore_old "$old"; return 1
   fi
-  tcli worker deployment set-current-version --deployment-name "$DEPLOYMENT" --build-id "$new" --yes >>"$S/logs/deploy.log" 2>&1 ||
+  tcli worker deployment set-current-version --namespace "$NAMESPACE" --deployment-name "$DEPLOYMENT" --build-id "$new" --yes >>"$S/logs/deploy.log" 2>&1 ||
     { log "set-current-version $new failed; stopping it"; restore_old "$old"; return 1; }
   [ -n "$old" ] && [ "$old" != "$new" ] && echo "$old" >"$D/previous"
   echo "$new" >"$D/current"

@@ -264,6 +264,36 @@ func TestStatusChangedFilter(t *testing.T) {
 	}
 }
 
+// GitHub's issues status_changed carries the native Status as {id (a number), name, category}. Todo is configured by
+// its name (the Projects v2 option ID is a different value and never matches), or by the native numeric ID.
+func TestStatusChangedNativeStatus(t *testing.T) {
+	backlog := obj{"id": 2.0, "name": "Backlog", "category": "backlog"}
+	todo := obj{"id": 3.0, "name": "Todo", "category": "todo"}
+	for name, tc := range map[string]struct {
+		configured string
+		status     obj
+		forwards   bool
+	}{
+		"todo by name":           {"Todo", todo, true},
+		"todo by name, any case": {"todo", todo, true},
+		"backlog by name":        {"Todo", backlog, false},
+		"todo by native id":      {"3", todo, true},
+		"backlog by native id":   {"3", backlog, false},
+		"projects v2 option id":  {"49fc0a09", todo, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d, f := newD(t)
+			d.TodoStatusID = tc.configured
+			if err := d.Route(context.Background(), NewEvent("issues", "d12", statusChanged(tc.status))); err != nil {
+				t.Fatal(err)
+			}
+			if got := len(f.sent) == 1; got != tc.forwards {
+				t.Fatalf("forwarded %v, want %v (sent %+v)", got, tc.forwards, f.sent)
+			}
+		})
+	}
+}
+
 // An unconfigured Todo ID can't match anything, so it drops: it never forwards a status change on a guess.
 func TestStatusChangedWithoutConfiguredID(t *testing.T) {
 	d, f := newD(t)

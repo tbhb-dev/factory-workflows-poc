@@ -61,11 +61,13 @@ func Fields(kind string, p obj) map[string]string {
 		f["build_key"] = strconv.Itoa(i) + "/" + strconv.Itoa(k)
 	}
 	if kind == "issues" {
-		// The new Status of a status_changed. The member's shape isn't in GitHub's pages that the design read,
-		// so take a bare ID or an object with an `id`.
+		// The new Status of a status_changed: GitHub's native issue Status, an object {id, name, category} (a bare
+		// ID is also taken). The name is kept because the native numeric ID of Todo isn't readable from the Projects
+		// v2 API, so a deploy configures Todo by name.
 		if v := get(p, "status"); v != nil {
 			if f["status_id"] = str(v); f["status_id"] == "" {
 				f["status_id"] = str(v, "id")
+				f["status_name"] = str(v, "name")
 			}
 		}
 	}

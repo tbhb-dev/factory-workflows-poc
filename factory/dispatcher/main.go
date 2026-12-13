@@ -74,7 +74,7 @@ func commonFlags(fs *flag.FlagSet) (addr, ns, parks, todo *string) {
 	return fs.String("temporal", def, "Temporal address (default $TEMPORAL_ADDRESS); must be loopback"),
 		fs.String("namespace", "default", "Temporal namespace"),
 		fs.String("parks", ".parked", "directory for park records"),
-		fs.String("todo-status-id", os.Getenv("TODO_STATUS_ID"), "Status ID of Todo on the Work project (default $TODO_STATUS_ID); any other Status change is dropped")
+		fs.String("todo-status-id", os.Getenv("TODO_STATUS_ID"), "native Status ID or name of Todo, as an issues status_changed carries it (default $TODO_STATUS_ID); any other Status change is dropped")
 }
 
 // newDispatcher dials Temporal (loopback only) and builds the dispatcher over the embedded rules.
