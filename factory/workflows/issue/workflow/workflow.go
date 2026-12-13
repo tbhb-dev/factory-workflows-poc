@@ -18,8 +18,10 @@ import (
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/events"
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/github"
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/mode"
+	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/ownership"
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/policy"
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/queues"
+	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/signals"
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/issue/activities"
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/issue/machine"
 )
@@ -58,6 +60,8 @@ var queueOf = map[string]string{
 	"RecordEvent": queues.WorkflowsEvents, policy.DecideName: queues.WorkflowsPolicy, "CheckBody": queues.WorkflowsChecks,
 	"CheckReadyGate": queues.WorkflowsChecks, "RunClosureChecks": queues.WorkflowsChecks, "ReadEdges": queues.WorkflowsAPI,
 	"SetIssueStatus": queues.WorkflowsGitHub, "AllocateBuild": queues.WorkflowsAPI, "RecordBuildResult": queues.WorkflowsAPI,
+	"ReadOwnership": queues.WorkflowsAPI, "ReadPlanRecord": queues.WorkflowsAPI, "StorePlanResult": queues.WorkflowsAPI,
+	"SignalWithStart": queues.WorkflowsStart,
 }
 
 var opActivity = map[string]string{
@@ -177,6 +181,34 @@ func (d *driver) exec(ctx workflow.Context, f machine.Effect) {
 	}
 }
 
+// planChange is the receiver of the planner's request_plan_change (machine.ReceivePlanChange). It reads the
+// target and any stored result, stores a refusal by key, and replies plan_receipt to the sender. It reports
+// whether the workflow exits: a closed or loop-owned target replies and ends instead of a silent T1 or rule 1 end.
+func (d *driver) planChange(ctx workflow.Context, r machine.PlanRequest) bool {
+	var snap github.IssueSnapshot
+	var own ownership.Record
+	var stored machine.PlanRecord
+	_ = d.call(ctx, github.ReadIssueName, github.ReadInput{Ref: d.ref()}, &snap)
+	_ = d.call(ctx, "ReadOwnership", d.id, &own)
+	if err := d.call(ctx, "ReadPlanRecord", r.Key, &stored); err != nil {
+		return false // no reply without the stored result; the planner retries by key
+	}
+	t := machine.PlanTarget{Closed: snap.State == "closed", LoopOwned: own.Owner == ownership.Loop}
+	reply, store, execute := machine.ReceivePlanChange(r, t, stored)
+	if execute { // TODO(part-issue-contract-gaps.md): neon B5.3, the acceptance row for an open target
+		_ = d.call(ctx, "RecordEvent", events.Event{Kind: "plan_change_deferred", WorkflowID: d.id}, nil)
+		return false
+	}
+	if store && !d.skeleton {
+		if err := d.call(ctx, "StorePlanResult", reply, nil); err != nil {
+			return false // the refusal must be stored before the reply
+		}
+	}
+	_ = d.call(ctx, "SignalWithStart", signals.Target{WorkflowID: r.Sender, WorkflowType: "Plan", Signal: "plan_receipt",
+		Payload: reply, SenderID: d.id}, nil)
+	return t.Closed || t.LoopOwned
+}
+
 func issueRef(id string) contracts.Ref { // issue/<owner>/<repo>/<n>
 	p := strings.Split(id, "/")
 	if len(p) != 4 {
@@ -197,8 +229,20 @@ func Issue(ctx workflow.Context) error {
 	if err := workflow.SetQueryHandler(ctx, "state", func() (machine.State, error) { return s, nil }); err != nil {
 		return err
 	}
+	reqs := workflow.GetSignalChannel(ctx, "request_plan_change")
 	var first Signal
-	ch.Receive(ctx, &first)
+	for got, exit := false, false; !got; {
+		sel := workflow.NewSelector(ctx)
+		sel.AddReceive(ch, func(c workflow.ReceiveChannel, _ bool) { c.Receive(ctx, &first); got = true })
+		sel.AddReceive(reqs, func(c workflow.ReceiveChannel, _ bool) {
+			var r machine.PlanRequest
+			c.Receive(ctx, &r)
+			exit = d.planChange(ctx, r)
+		})
+		if sel.Select(ctx); exit {
+			return nil
+		}
+	}
 	seen := map[string]bool{first.Delivery: true}
 	trig := first.event()
 	start := machine.Event{Kind: machine.KStart, Trigger: &trig, Delivery: first.Delivery, Sender: first.Sender,
@@ -218,6 +262,11 @@ func Issue(ctx workflow.Context) error {
 			e := g.event()
 			e.Snapshot = d.snapshot(g)
 			s = d.apply(ctx, s, e)
+		})
+		sel.AddReceive(reqs, func(c workflow.ReceiveChannel, _ bool) {
+			var r machine.PlanRequest
+			c.Receive(ctx, &r)
+			d.planChange(ctx, r) // replies; T35 and the other rows end a running issue, not the receiver
 		})
 		if d.child != nil {
 			id := s.Child

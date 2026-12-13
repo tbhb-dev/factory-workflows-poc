@@ -18,13 +18,13 @@ var Names = []string{
 	"ReadOwnership", "CheckBody", "CheckReadyGate", "RunClosureChecks", "Decide", "SetIssueStatus",
 	"SetReadiness", "CommentOnIssue", "CreateIssue", "CreateSubIssues", "CloseIssue", "ReopenIssue", "AllocateBuild",
 	"RecordBuildResult", "WriteEdges", "RecordOwnership", "TransferOwnership", "SignalWithStart", "RecordEvent",
-	"LaunchRun", "AwaitRun", "CheckRunOutput",
+	"LaunchRun", "AwaitRun", "CheckRunOutput", "StorePlanResult",
 }
 
 // Classes the skeleton's acceptance test counts. Nothing here leaves the process.
 var (
 	GitHubWrites = []string{"SetIssueStatus", "SetReadiness", "CommentOnIssue", "CreateIssue", "CreateSubIssues", "CloseIssue", "ReopenIssue"}
-	APIWrites    = []string{"AllocateBuild", "RecordBuildResult", "WriteEdges"}
+	APIWrites    = []string{"AllocateBuild", "RecordBuildResult", "WriteEdges", "StorePlanResult"}
 	Launches     = []string{"LaunchRun"}
 	Ownership    = []string{"RecordOwnership", "TransferOwnership"}
 )
