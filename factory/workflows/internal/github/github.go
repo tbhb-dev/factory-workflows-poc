@@ -85,7 +85,11 @@ type PRSnapshot struct {
 	LabelBy    string // the login that added skip_workflow
 	UpdatedAt  string
 	Changed    []string // changed files, for the path classifier
+	Reviews    []Review
 }
+
+// Review is one review on a PR: who, its state (APPROVED, CHANGES_REQUESTED, COMMENTED, ...) and the head it judged.
+type Review struct{ Author, State, Head string }
 
 type Snapshot struct {
 	Ref     string

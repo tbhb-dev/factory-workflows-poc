@@ -8,7 +8,7 @@ export SPIKE_STATE_DIR=${SPIKE_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/
 export SPIKE_WEBHOOK_SECRET_FILE=$SPIKE_STATE_DIR/secrets/webhook.secret
 export SPIKE_GITHUB_APP_ID=6137721
 export SPIKE_GITHUB_INSTALLATION_ID=190959502
-export SPIKE_REPO=${SPIKE_REPO:-tbhb-dev/pr-workflow-spike}
+export SPIKE_REPO=${SPIKE_REPO:-tbhb-dev/factory-workflows-poc}
 # Ports are overridable so a second stack (a test) can run beside the real one. Same names as the open PR #119.
 export SPIKE_NATS_PORT=${SPIKE_NATS_PORT:-4222} SPIKE_TEMPORAL_PORT=${SPIKE_TEMPORAL_PORT:-7233} SPIKE_TEMPORAL_UI_PORT=${SPIKE_TEMPORAL_UI_PORT:-8233}
 export SPIKE_WEBHOOK_PORT=${SPIKE_WEBHOOK_PORT:-47650} SPIKE_UI_PORT=${SPIKE_UI_PORT:-8190}
