@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"regexp"
 	"slices"
+	"strings"
 
 	"go.yaml.in/yaml/v3"
 
@@ -154,7 +155,8 @@ func (d *Dispatcher) mapStatus(e *Event) bool {
 	if e.Kind != "issues" || e.Action != "status_changed" {
 		return true
 	}
-	if d.TodoStatusID == "" || e.Fields["status_id"] != d.TodoStatusID {
+	// TodoStatusID is the native Status ID of Todo or its name: the event carries both.
+	if d.TodoStatusID == "" || (e.Fields["status_id"] != d.TodoStatusID && !strings.EqualFold(e.Fields["status_name"], d.TodoStatusID)) {
 		d.Log.Info("dropped", "reason", "own_output", "delivery", e.Delivery, "status_id", e.Fields["status_id"])
 		return false
 	}

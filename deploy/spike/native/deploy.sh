@@ -12,9 +12,11 @@ while [ $# -gt 1 ]; do case $1 in --from) from=$2; shift 2 ;; *) break ;; esac; 
 ref=${1:?usage: deploy.sh [--from PATH] REF}
 take_lock 1 || { log "another deploy or rollback is running"; exit 1; }
 
-# The dispatcher drops every Status change without the id of Todo: read it now, or fail the deploy before building.
+# The dispatcher drops every Status change without Todo's value, and SetIssueStatus is a stub without the Work project's
+# ids: write both now, or fail the deploy before building.
 todo=$("$here/todo-status.sh") || exit 1
 export TODO_STATUS_ID=$todo
+. "$SPIKE_STATE_DIR/status.env"
 
 src=$D/src
 [ -d "$src/.git" ] || git clone -q --no-checkout "$from" "$src"
