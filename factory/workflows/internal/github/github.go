@@ -39,6 +39,18 @@ type PRRef struct {
 	Head   string
 }
 
+// StatusInput is the input of SetIssueStatus: the issue "owner/repo#n" and the Status to give it, in_progress or
+// in_review. An empty Status clears it.
+type StatusInput struct{ Ref, Status string }
+
+// ReadinessInput is the input of SetReadiness: the issue and the value, "Ready" or "" to clear it. The PoC keeps
+// Readiness as the `ready` label, which is what the dispatcher reads (see factory/dispatcher/fields.go).
+type ReadinessInput struct{ Ref, Value string }
+
+// CommentInput is the input of CommentOnIssue. Key is the idempotency key (issue, row ID, sequence): a retry
+// with the same key posts nothing a second time.
+type CommentInput struct{ Ref, Text, Key string }
+
 // ReviewInput is the input of PostReview: the verdict (GO or BLOCK) at the head the reviewer judged.
 type ReviewInput struct{ Ref, Head, Verdict, Note string }
 
@@ -85,7 +97,11 @@ type PRSnapshot struct {
 	LabelBy    string // the login that added skip_workflow
 	UpdatedAt  string
 	Changed    []string // changed files, for the path classifier
+	Reviews    []Review
 }
+
+// Review is one review on a PR: who, its state (APPROVED, CHANGES_REQUESTED, COMMENTED, ...) and the head it judged.
+type Review struct{ Author, State, Head string }
 
 type Snapshot struct {
 	Ref     string

@@ -99,8 +99,10 @@ func main() {
 	var preal *pactivities.Real
 	ia.RealDecide = true
 	gh := githubClient()
-	if gh != nil { // the reads are real; without credentials they stay stubs
-		ia.Skip, ba.Skip = []string{"ReadIssue"}, []string{"ReadPR"}
+	var ireal *iactivities.Real
+	if gh != nil { // the reads and the issue's writes are real; without credentials they stay stubs
+		ireal = &iactivities.Real{GH: gh, Status: statusConfigured()}
+		ia.Skip, ba.Skip = append([]string{"ReadIssue"}, ireal.Names()...), []string{"ReadPR"}
 	}
 	rl := runLauncher(gh)
 	var real *bactivities.Real
@@ -129,6 +131,7 @@ func main() {
 		if gh != nil {
 			w.RegisterActivityWithOptions(gh.ReadIssue, activity.RegisterOptions{Name: github.ReadIssueName})
 			w.RegisterActivityWithOptions(gh.ReadPR, activity.RegisterOptions{Name: github.ReadPRName})
+			ireal.Register(w)
 		}
 		if err := w.Start(); err != nil {
 			log.Fatal(err)
@@ -166,7 +169,22 @@ func githubClient() *ghclient.Client {
 		log.Print("no GitHub App credentials: ReadIssue and ReadPR stay stubs")
 		return nil
 	}
-	return ghclient.New(ghclient.Options{AppID: app, InstallationID: inst, KeyPEM: key, Repo: env("SPIKE_REPO", ghclient.Repo)})
+	return ghclient.New(ghclient.Options{AppID: app, InstallationID: inst, KeyPEM: key, Repo: env("SPIKE_REPO", ghclient.Repo),
+		StatusProjectID: os.Getenv("SPIKE_STATUS_PROJECT_ID"), StatusFieldID: os.Getenv("SPIKE_STATUS_FIELD_ID"),
+		StatusOptions: map[string]string{"in_progress": os.Getenv("SPIKE_STATUS_IN_PROGRESS_ID"), "in_review": os.Getenv("SPIKE_STATUS_IN_REVIEW_ID")}})
+}
+
+// statusConfigured reports whether the Work project's Status IDs are all set (SPIKE_STATUS_PROJECT_ID,
+// SPIKE_STATUS_FIELD_ID, SPIKE_STATUS_IN_PROGRESS_ID, SPIKE_STATUS_IN_REVIEW_ID). If not, SetIssueStatus stays a
+// stub and the worker says so; the label and comment writes are real either way.
+func statusConfigured() bool {
+	for _, v := range []string{"SPIKE_STATUS_PROJECT_ID", "SPIKE_STATUS_FIELD_ID", "SPIKE_STATUS_IN_PROGRESS_ID", "SPIKE_STATUS_IN_REVIEW_ID"} {
+		if os.Getenv(v) == "" {
+			log.Printf("%s is not set: SetIssueStatus stays a stub", v)
+			return false
+		}
+	}
+	return true
 }
 
 // reviewsClient builds the reviews App's client from SPIKE_REVIEWS_APP_OP_REF, or returns nil. Its installation

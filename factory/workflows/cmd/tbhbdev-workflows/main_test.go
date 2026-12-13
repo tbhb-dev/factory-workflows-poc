@@ -196,3 +196,30 @@ func TestRealActivitiesRegisterEachNameOnce(t *testing.T) {
 		t.Errorf("share %d, bot share %d, issue skips %v", pa.Share, pa.BotShare, ia.Skip)
 	}
 }
+
+// The issue's real GitHub writes take the names of their stubs, with and without the Work project's Status IDs.
+func TestIssueRealWritesRegisterEachNameOnce(t *testing.T) {
+	for _, status := range []bool{true, false} {
+		var suite testsuite.WorkflowTestSuite
+		env := suite.NewTestWorkflowEnvironment()
+		ia, ba, pa := iactivities.New(), bactivities.New(), pactivities.New()
+		ia.RealDecide = true
+		ireal := &iactivities.Real{Status: status}
+		ia.Skip, ba.Skip = append([]string{"ReadIssue"}, ireal.Names()...), []string{"ReadPR"}
+		eng, err := engine.New()
+		if err != nil {
+			t.Fatal(err)
+		}
+		reg := &onceRegistry{Registry: env, t: t, seen: map[string]bool{}}
+		register(reg, ia, ba, pa, eng)
+		ireal.Register(reg)
+		for _, name := range []string{"SetReadiness", "CommentOnIssue", "CreateIssue", "CloseIssue"} {
+			if !reg.seen[name] {
+				t.Errorf("status=%v: %s was not registered", status, name)
+			}
+		}
+		if status && len(ireal.Names()) != 3 || !status && slices.Contains(ireal.Names(), "SetIssueStatus") {
+			t.Errorf("status=%v: names = %v", status, ireal.Names())
+		}
+	}
+}

@@ -43,9 +43,20 @@ func (c *Client) do(ctx context.Context, method, path string, in any) ([]byte, e
 	if resp.StatusCode/100 != 2 {
 		var m struct{ Message string }
 		_ = json.Unmarshal(raw, &m)
-		return nil, fmt.Errorf("github: %s %s: status %d: %s", method, path, resp.StatusCode, m.Message)
+		return nil, &httpError{method, path, resp.StatusCode, m.Message}
 	}
 	return raw, nil
+}
+
+// httpError is a non-2xx answer. Its text carries the status and GitHub's message, never a token.
+type httpError struct {
+	method, path string
+	status       int
+	message      string
+}
+
+func (e *httpError) Error() string {
+	return fmt.Sprintf("github: %s %s: status %d: %s", e.method, e.path, e.status, e.message)
 }
 
 func (c *Client) graphql(ctx context.Context, query string, vars map[string]any) (json.RawMessage, error) {
