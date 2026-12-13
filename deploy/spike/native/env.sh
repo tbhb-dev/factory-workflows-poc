@@ -8,6 +8,9 @@ export SPIKE_STATE_DIR=${SPIKE_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/
 export SPIKE_WEBHOOK_SECRET_FILE=$SPIKE_STATE_DIR/secrets/webhook.secret
 export SPIKE_GITHUB_APP_ID=6137721
 export SPIKE_GITHUB_INSTALLATION_ID=190959502
+export SPIKE_CLAUDE_TOKEN_FILE=${SPIKE_CLAUDE_TOKEN_FILE:-/Users/tony/.config/claude-agent/oauth-token.secondary}
+# todo-status.sh (run by deploy.sh) writes the Todo option id of the Work project's Status field; unset until a deploy has run.
+[ -s "$SPIKE_STATE_DIR/todo-status-id" ] && export TODO_STATUS_ID=${TODO_STATUS_ID:-$(cat "$SPIKE_STATE_DIR/todo-status-id")}
 export SPIKE_REPO=${SPIKE_REPO:-tbhb-dev/pr-workflow-spike}
 # Ports are overridable so a second stack (a test) can run beside the real one. Same names as the open PR #119.
 export SPIKE_NATS_PORT=${SPIKE_NATS_PORT:-4222} SPIKE_TEMPORAL_PORT=${SPIKE_TEMPORAL_PORT:-7233} SPIKE_TEMPORAL_UI_PORT=${SPIKE_TEMPORAL_UI_PORT:-8233}
