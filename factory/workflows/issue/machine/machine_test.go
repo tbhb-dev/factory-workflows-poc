@@ -306,3 +306,22 @@ func TestGatesFollowTheRow(t *testing.T) {
 		t.Errorf("parked gate = %q", g)
 	}
 }
+
+// TestGatesRepeatable pins Gates as a pure function of its inputs: repeated calls with the same answers agree.
+func TestGatesRepeatable(t *testing.T) {
+	for name, answers := range map[string]map[string]policy.Decision{
+		"none":  nil,
+		"ready": {"SetReady": {Outcome: policy.Allow}},
+		"deny":  {"SetReady": {Outcome: policy.Deny}},
+		"both":  allow,
+	} {
+		e := ready(true)
+		e.Answers = answers
+		want := Gates(st(Backlog), e)
+		for range 50 {
+			if got := Gates(st(Backlog), e); got != want {
+				t.Fatalf("%s: Gates = %q, then %q", name, want, got)
+			}
+		}
+	}
+}

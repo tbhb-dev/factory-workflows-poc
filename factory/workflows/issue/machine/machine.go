@@ -264,13 +264,11 @@ func Gates(s State, e Event) string {
 	}
 	probe := e
 	probe.Answers = map[string]policy.Decision{}
-	for _, gs := range rowGates {
-		for _, g := range gs {
-			probe.Answers[g] = policy.Decision{Outcome: policy.Allow}
+	for _, g := range []string{"SetReady", "StartBuild"} { // a fixed slice: ranging a map is non-deterministic
+		probe.Answers[g] = policy.Decision{Outcome: policy.Allow}
+		if d, ok := e.Answers[g]; ok {
+			probe.Answers[g] = d
 		}
-	}
-	for g, d := range e.Answers {
-		probe.Answers[g] = d
 	}
 	for _, r := range Table.Candidates(s.Stage, e.Kind) {
 		if g, ok := guards[r.ID]; ok && r.Guard != "later" && g(s, probe) {
