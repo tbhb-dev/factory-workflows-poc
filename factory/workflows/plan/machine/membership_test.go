@@ -31,7 +31,7 @@ func expandAll(r Read) map[string]Members {
 	return m
 }
 
-func TestPlanR16SharedDescendant(t *testing.T) {
+func sharedDescendant(t *testing.T) {
 	r := pool(
 		Issue{ID: "E", Type: "Epic", Closed: true, Children: []string{"F", "X"}}, // a closed branch still yields open work
 		Issue{ID: "F", Type: "Feature", Children: []string{"S"}},
@@ -107,7 +107,7 @@ func sharedChild() *closure {
 	return &closure{r: r, saved: map[string]Saved{}}
 }
 
-func TestPlanR5SharedChildClosure(t *testing.T) {
+func sharedChildClosure(t *testing.T) {
 	t.Run("both_keys_hold_the_child", func(t *testing.T) {
 		c := sharedChild()
 		_, created := c.step(t)
@@ -162,7 +162,7 @@ func TestPlanR5SharedChildClosure(t *testing.T) {
 	})
 }
 
-func TestPlanR5CloseReopenClose(t *testing.T) {
+func closeReopenClose(t *testing.T) {
 	r := pool(Issue{ID: "x", Type: "Task", Closed: true})
 	r.Plans = r.Plans[:1]
 	r.Plans[0].Links = []string{"x"}

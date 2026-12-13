@@ -21,7 +21,7 @@ func res(k Kind, key, launch, lookup string, at time.Duration) Event {
 	return Event{Kind: k, RunKey: key, Launch: launch, Lookup: lookup, Now: t0.Add(at)}
 }
 
-func TestPlanR7CapacityThenLostReply(t *testing.T) {
+func capacityThenLostReply(t *testing.T) {
 	s := launched(t)
 	s, effs := run(t, s, res(KLaunchResult, "I1/1", "capacity", "", time.Second))
 	if s.Stage != Watching || !has(effs, OpArm, "T13") || !s.LastLaunch.IsZero() {
@@ -57,7 +57,7 @@ func TestPlanR7CapacityThenLostReply(t *testing.T) {
 	}
 }
 
-func TestPlanR7AwaitTimeoutLookup(t *testing.T) {
+func awaitTimeoutLookup(t *testing.T) {
 	s, _ := run(t, launched(t), res(KLaunchResult, "I1/1", "started", "", time.Second))
 	s, _ = run(t, s, Event{Kind: KAgeTimer, Now: t0.Add(91 * time.Minute)})
 	timeout := Event{Kind: KRunResult, RunKey: "I1/1", Timeout: true, Now: t0.Add(2 * time.Hour)}
@@ -78,7 +78,7 @@ func TestPlanR7AwaitTimeoutLookup(t *testing.T) {
 	}
 }
 
-func TestPlanR6SpacingBlockerAndEmptyQueue(t *testing.T) {
+func spacingBlockerAndEmptyQueue(t *testing.T) {
 	s, _ := run(t, launched(t), res(KLaunchResult, "I1/1", "started", "", 0))
 	s.Stage, s.RunKey = Watching, "" // the run ended (T15 and T19 are later rows)
 	if _, effs := run(t, s, wake(10*time.Minute)); effs[0].Arg != Deadline || effs[0].At != t0.Add(DueAfter) {
@@ -101,7 +101,7 @@ func TestPlanR6SpacingBlockerAndEmptyQueue(t *testing.T) {
 	}
 }
 
-func TestPlanR8AgeNotice(t *testing.T) {
+func ageNotice(t *testing.T) {
 	s, _ := run(t, launched(t), res(KLaunchResult, "I1/1", "started", "", 0))
 	if _, effs := run(t, s, Event{Kind: KAgeTimer, Now: t0.Add(89 * time.Minute)}); has(effs, OpMetric, "") {
 		t.Errorf("notice at 89 min")

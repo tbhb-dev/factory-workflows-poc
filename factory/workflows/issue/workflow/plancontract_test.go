@@ -74,7 +74,7 @@ func TestReceiptBeforeRefusalAtStart(t *testing.T) {
 		state string
 		owner ownership.Owner
 	}{"closed": {"closed", ownership.Workflow}, "handed_back": {"open", ownership.Loop}} {
-		t.Run(name, func(t *testing.T) {
+		t.Run("receipt_before_refusal_at_start/"+name, func(t *testing.T) {
 			store := map[string]machine.PlanReceipt{"k1": orig}
 			replies, ia := receive(t, c.state, c.owner, store)
 			if len(replies) != 1 || replies[0] != orig || store["k1"] != orig {

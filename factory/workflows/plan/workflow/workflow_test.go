@@ -87,7 +87,7 @@ func start(t *testing.T, live bool, owner string, launchErr bool, sigs ...workfl
 	return h
 }
 
-func TestPlanR1DuplicateStartAndSkeleton(t *testing.T) {
+func duplicateStartAndSkeleton(t *testing.T) {
 	h := start(t, false, "", false, workflow.Recheck{Tracker: "I_1", ChangeID: "c1"}, workflow.Recheck{Tracker: "I_1", ChangeID: "c1"})
 	if h.state.Stage != machine.Planning || !h.state.Confirmed || h.state.Attempt != 1 {
 		t.Errorf("skeleton state = %+v", h.state)
@@ -100,7 +100,7 @@ func TestPlanR1DuplicateStartAndSkeleton(t *testing.T) {
 	}
 }
 
-func TestPlanR1LiveLoopOwnerEnds(t *testing.T) {
+func liveLoopOwnerEnds(t *testing.T) {
 	h := start(t, true, "loop", false, workflow.Recheck{Tracker: "I_1", ChangeID: "c1"})
 	if err := h.env.GetWorkflowError(); err != nil {
 		t.Fatalf("T33 should end cleanly: %v", err)
@@ -110,7 +110,7 @@ func TestPlanR1LiveLoopOwnerEnds(t *testing.T) {
 	}
 }
 
-func TestPlanR7CapacityThenLostReplyLive(t *testing.T) {
+func capacityThenLostReplyLive(t *testing.T) {
 	h := start(t, true, "workflow", true, workflow.Recheck{Tracker: "I_1", ChangeID: "c1"})
 	if h.calls["LookupRun"] == 0 || h.calls["AwaitRun"] == 0 {
 		t.Errorf("the lost reply was not recovered by key: %v", h.calls)
@@ -118,4 +118,11 @@ func TestPlanR7CapacityThenLostReplyLive(t *testing.T) {
 	if h.state.Attempt != 1 || !h.state.Confirmed || h.state.LookupFlag {
 		t.Errorf("state = %+v: one attempt, confirmed by lookup (T12), flag cleared", h.state)
 	}
+}
+
+// TestRequirements runs the workflow checks under the requirement IDs they cover.
+func TestRequirements(t *testing.T) {
+	t.Run("PLAN-R1/duplicate_start_and_skeleton", duplicateStartAndSkeleton)
+	t.Run("PLAN-R1/duplicate_start_and_skeleton_live_loop_owner", liveLoopOwnerEnds)
+	t.Run("PLAN-R7/capacity_then_lost_reply_live", capacityThenLostReplyLive)
 }

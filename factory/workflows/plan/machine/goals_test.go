@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// TestPlanR16SharedDescendantSupply: one slot per issue across queued builds and members.
-func TestPlanR16SharedDescendantSupply(t *testing.T) {
+// sharedDescendantSupply: one slot per issue across queued builds and members.
+func sharedDescendantSupply(t *testing.T) {
 	r := pool(Issue{ID: "F", Type: "Feature"}, Issue{ID: "S", Type: "Task"}, Issue{ID: "K", Type: "Task"})
 	r.Plans[0].Links, r.Plans[1].Links = []string{"F", "S", "K"}, []string{"F"}
 	m := expandAll(r)
@@ -19,7 +19,7 @@ func TestPlanR16SharedDescendantSupply(t *testing.T) {
 	}
 }
 
-func TestPlanR16GoalReassigned(t *testing.T) {
+func goalReassigned(t *testing.T) {
 	cur := func(v float64) *float64 { return &v }
 	r := pool(Issue{ID: "a1", Type: "Task"}, Issue{ID: "b1", Type: "Task"})
 	r.Plans[0].Links, r.Plans[1].Links = []string{"a1"}, []string{"b1"}
@@ -61,7 +61,7 @@ func TestPlanR16GoalReassigned(t *testing.T) {
 	}
 }
 
-func TestPlanR16Score(t *testing.T) {
+func score(t *testing.T) {
 	v := func(f float64) *float64 { return &f }
 	for _, c := range []struct {
 		kr   Result

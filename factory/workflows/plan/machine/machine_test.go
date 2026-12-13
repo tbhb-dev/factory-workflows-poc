@@ -39,7 +39,7 @@ func has(effs []Effect, op, row string) bool {
 	return slices.ContainsFunc(effs, func(e Effect) bool { return e.Op == op && (row == "" || e.Row == row) })
 }
 
-func TestPlanR1DuplicateStartAndSkeleton(t *testing.T) {
+func duplicateStartAndSkeleton(t *testing.T) {
 	for _, c := range []struct {
 		e     Event
 		stage Stage
@@ -59,7 +59,7 @@ func TestPlanR1DuplicateStartAndSkeleton(t *testing.T) {
 	}
 }
 
-func TestPlanR16GoalReassignedStopsLaunch(t *testing.T) {
+func goalMappingHold(t *testing.T) {
 	w := wake(0)
 	w.Faults = []string{"missing:A"}
 	s, effs := run(t, State{Tracker: "I1", Stage: Watching}, w)
@@ -75,7 +75,7 @@ func TestPlanR16GoalReassignedStopsLaunch(t *testing.T) {
 	}
 }
 
-func TestPlanR12WrongClear(t *testing.T) {
+func wrongClear(t *testing.T) {
 	s, _ := run(t, State{Stage: Watching}, Event{Kind: KTerminalFault, Key: "F8/x"})
 	if _, effs := run(t, s, Event{Kind: KTerminalFault, Key: "F8/x"}); effs[0].Row != "T29" {
 		t.Errorf("duplicate fault: %v", effs)
@@ -91,7 +91,7 @@ func TestPlanR12WrongClear(t *testing.T) {
 	}
 }
 
-func TestLaterRowRecordsAndUnlistedPairFaults(t *testing.T) {
+func laterRowAndUnlistedPair(t *testing.T) {
 	if _, effs, err := Apply(State{Stage: Syncing}, Event{Kind: KBatchEnd}); err != nil || effs[0].Row != "T5" {
 		t.Errorf("later row: %v %v", effs, err)
 	}

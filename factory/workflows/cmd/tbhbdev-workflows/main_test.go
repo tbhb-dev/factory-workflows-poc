@@ -232,6 +232,10 @@ func TestIssueRealWritesRegisterEachNameOnce(t *testing.T) {
 // bad goal mapping takes F3 and its hold (PLAN-R16); the incident workflow's clear passes ReleaseHold and T25
 // lifts it (PLAN-R12); the next read launches under LaunchPlan, and the simulated launch is confirmed (T12).
 func TestPlanOnTheRealEngine(t *testing.T) {
+	t.Run("PLAN-R16/goal_reassigned_mapping_hold_then_PLAN-R12/authorized_clear", planOnTheRealEngine)
+}
+
+func planOnTheRealEngine(t *testing.T) {
 	eng, err := engine.New()
 	if err != nil {
 		t.Fatal(err)

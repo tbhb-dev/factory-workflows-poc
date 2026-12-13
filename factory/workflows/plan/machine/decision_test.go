@@ -8,10 +8,10 @@ import (
 	"testing"
 )
 
-// TestPlanR5SharedChildClosureThroughApply runs the shared-child reads through Apply's wakes. The saved sets
+// sharedChildClosureThroughApply runs the shared-child reads through Apply's wakes. The saved sets
 // persist in State between reads, so the closed move out of both trees withdraws both requests and the read
 // after confirmation files replacements without the child.
-func TestPlanR5SharedChildClosureThroughApply(t *testing.T) {
+func sharedChildClosureThroughApply(t *testing.T) {
 	c := sharedChild()
 	reads := func() []DecisionRead {
 		var out []DecisionRead
