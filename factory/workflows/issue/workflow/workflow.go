@@ -74,17 +74,6 @@ func (d *driver) call(ctx workflow.Context, name string, in, out any) error {
 	return workflow.ExecuteActivity(ctx, name, in).Get(ctx, out)
 }
 
-// gates are the decision points a candidate row names, asked before Apply (rule 8).
-func gates(e machine.Event) []string {
-	if e.Kind == machine.KStart && e.Trigger != nil {
-		e = *e.Trigger
-	}
-	if e.Kind == machine.KGitHubEvent && e.Readiness == "Ready" {
-		return []string{"SetReady", "StartBuild"}
-	}
-	return nil
-}
-
 // request builds the gate's policy request. The skeleton has no ReadIssue yet, so the issue type is Feature.
 func (d *driver) request(gate string, e machine.Event) policy.Request {
 	ref := d.ref()
@@ -126,7 +115,7 @@ func (d *driver) snapshot(g Signal) machine.Snapshot {
 func (d *driver) apply(ctx workflow.Context, s machine.State, e machine.Event) machine.State {
 	e.Answers = map[string]policy.Decision{}
 	var err error
-	for _, g := range gates(e) {
+	for g := machine.Gates(s, e); g != ""; g = machine.Gates(s, e) { // the row first, then its gates
 		var dec policy.Decision
 		// An error here is a fault, not a denial: the activity has already used its retries.
 		if err = d.call(ctx, policy.DecideName, d.request(g, e), &dec); err != nil {
