@@ -148,7 +148,7 @@ func main() {
 // aren't set. The key comes from 1Password Connect (SPIKE_APP_OP_REF, "vault/item" with app_id and private_key)
 // or, in tests, SPIKE_GITHUB_APP_KEY_FILE, and stays in memory; no error prints it. A reference that cannot be
 // read stops the worker: stubbed reads would leave PR workflows unable to finish. SPIKE_REPO names the one
-// repository the client may touch (default: the testing repository).
+// repository the client may touch (default: ghclient.Repo, the PoC repository).
 func githubClient() *ghclient.Client {
 	app, inst, keyFile, ref := os.Getenv("SPIKE_GITHUB_APP_ID"), os.Getenv("SPIKE_GITHUB_INSTALLATION_ID"), os.Getenv("SPIKE_GITHUB_APP_KEY_FILE"), os.Getenv("SPIKE_APP_OP_REF")
 	var key []byte
@@ -166,7 +166,7 @@ func githubClient() *ghclient.Client {
 		log.Print("no GitHub App credentials: ReadIssue and ReadPR stay stubs")
 		return nil
 	}
-	return ghclient.New(ghclient.Options{AppID: app, InstallationID: inst, KeyPEM: key, Repo: os.Getenv("SPIKE_REPO")})
+	return ghclient.New(ghclient.Options{AppID: app, InstallationID: inst, KeyPEM: key, Repo: env("SPIKE_REPO", ghclient.Repo)})
 }
 
 // reviewsClient builds the reviews App's client from SPIKE_REVIEWS_APP_OP_REF, or returns nil. Its installation
@@ -177,7 +177,7 @@ func reviewsClient() *ghclient.Client {
 		return nil
 	}
 	app, key := connectApp(ref)
-	return ghclient.New(ghclient.Options{AppID: app, KeyPEM: key, Repo: os.Getenv("SPIKE_REPO")})
+	return ghclient.New(ghclient.Options{AppID: app, KeyPEM: key, Repo: env("SPIKE_REPO", ghclient.Repo)})
 }
 
 func connectApp(ref string) (app string, key []byte) {
@@ -209,7 +209,7 @@ func runLauncher(gh *ghclient.Client) *runclient.Local {
 	if state == "" || tok == "" {
 		log.Fatal("SPIKE_LOCAL_RUNS=1 needs SPIKE_STATE_DIR and SPIKE_CLAUDE_TOKEN_FILE")
 	}
-	return &runclient.Local{State: state, Repo: os.Getenv("SPIKE_REPO"), TokenFile: tok, ClaudeBin: os.Getenv("SPIKE_CLAUDE_BIN"),
+	return &runclient.Local{State: state, Repo: env("SPIKE_REPO", ghclient.Repo), TokenFile: tok, ClaudeBin: os.Getenv("SPIKE_CLAUDE_BIN"),
 		RunPath: env("SPIKE_RUN_PATH", "/usr/bin:/bin:/usr/sbin:/sbin"), Model: env("SPIKE_RUN_MODEL", "claude-sonnet-5-5"),
 		Gitleaks: env("SPIKE_GITLEAKS", "gitleaks"), GitToken: gh.Token}
 }
