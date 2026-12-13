@@ -77,6 +77,7 @@ type State struct {
 	Reason     string
 	Refusals   int
 	Draining   bool
+	Decisions  []PlanDecision // per Plan, in Plan ID order
 }
 
 // Event carries the driver's facts. For wake the driver has read GitHub (rule 2) and gives the hash and mapping.
@@ -97,6 +98,7 @@ type Event struct {
 	Key      string // terminal_fault and clear_incident: the fault key
 	Detector bool   // clear_incident: the detector passes
 	Answers  map[string]policy.Decision
+	Plans    []DecisionRead // wake: each active Plan's Decision facts
 }
 
 func (s State) held() bool { return len(s.Incidents) > 0 }
@@ -230,6 +232,16 @@ func Apply(s State, e Event) (State, []Effect, error) {
 		s, effs := fault(s, "F3/goal_mapping/"+strings.Join(e.Faults, ","))
 		return s, effs, nil
 	}
+	var pre []Effect
+	if e.Kind == KWake && !s.held() { // rule 4: Decision creation and withdrawal on every read
+		s.Decisions, pre = decisions(s.Decisions, e.Plans)
+	}
+	ns, effs, err := pick(s, e)
+	return ns, append(pre, effs...), err
+}
+
+// pick is the first written row whose guard holds, then the ignore table, then a later row.
+func pick(s State, e Event) (State, []Effect, error) {
 	var laterRow string
 	for _, r := range Table.Candidates(s.Stage, e.Kind) {
 		if r.Guard == "later" {

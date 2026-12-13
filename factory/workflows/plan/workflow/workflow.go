@@ -121,7 +121,12 @@ func (d *driver) read(ctx workflow.Context) (machine.Event, bool) {
 	e := machine.Event{Kind: machine.KWake, Now: workflow.Now(ctx)}
 	for _, p := range r.Plans {
 		members[p.ID] = machine.Expand(r, p)
-		e.Active = e.Active || p.Lifecycle == "active"
+		if p.Lifecycle == "active" {
+			e.Active = true
+			u, open := machine.Union(r, p, members[p.ID])
+			scope := strings.Join(slices.Sorted(slices.Values(p.Links)), ",")
+			e.Plans = append(e.Plans, machine.DecisionRead{Plan: p.ID, Scope: scope, Members: members[p.ID], Union: u, Open: open})
+		}
 	}
 	_, e.Faults = machine.Mapping(r.Goals, r.Plans)
 	e.Hash = machine.Hash(r, members)
@@ -165,6 +170,9 @@ func (d *driver) exec(ctx workflow.Context, f machine.Effect) {
 	switch f.Op {
 	case machine.OpRecord, machine.OpMetric:
 		_ = d.call(ctx, "RecordEvent", events.Event{Kind: events.Kind(f.Arg), WorkflowID: d.id, RowID: f.Row}, nil)
+	case machine.OpDecisionCreate, machine.OpDecisionWithdraw: // sent by T37, not written yet; recorded for now
+		_ = d.call(ctx, "RecordEvent", events.Event{Kind: events.Kind("plan_" + f.Op), WorkflowID: d.id, RowID: f.Row,
+			Data: map[string]any{"key": f.Arg}}, nil)
 	case machine.OpArm:
 		d.arm(ctx, f.Arg, f.At)
 	case machine.OpWake:
