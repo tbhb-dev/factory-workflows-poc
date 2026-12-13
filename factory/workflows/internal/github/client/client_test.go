@@ -129,3 +129,23 @@ func TestReadPRPoCRepoMergedAndClosed(t *testing.T) {
 		t.Errorf("closed snapshot = %+v", x)
 	}
 }
+
+func TestDefaultTargetIsThePoCRepo(t *testing.T) {
+	if Repo != "tbhb-dev/factory-workflows-poc" {
+		t.Errorf("Repo = %q", Repo)
+	}
+	if got := New(Options{StaticToken: "test"}).o.Repo; got != "tbhb-dev/factory-workflows-poc" {
+		t.Errorf("default client target = %q", got)
+	}
+}
+
+func TestOldTestRepoIsRefused(t *testing.T) {
+	var hits atomic.Int32
+	c := server(t, &hits)
+	if _, err := c.ReadIssue(context.Background(), github.ReadInput{Ref: "tbhb-dev/tbhbdev-testing#5"}); err == nil {
+		t.Error("a reference in tbhbdev-testing was accepted")
+	}
+	if hits.Load() != 0 {
+		t.Error("a request left for tbhbdev-testing")
+	}
+}
