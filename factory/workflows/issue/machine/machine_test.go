@@ -69,6 +69,11 @@ func TestRows(t *testing.T) {
 				t.Errorf("state = %+v", s)
 			}
 		}},
+		"T19": {State{Issue: st(Work).Issue, Stage: Work, Child: child}, Event{Kind: KChildEnded, ChildID: child, Fault: "boom"}, Work, OpRecordBuildResult, func(t *testing.T, s State) {
+			if s.Child != "" || !slices.Contains(s.Holds, Incident) || s.Fault != "boom" || s.Resume != Work || len(s.Results) != 1 {
+				t.Errorf("state = %+v", s)
+			}
+		}},
 		"T35": {State{Issue: st(Work).Issue, Stage: Closure}, Event{Kind: KGitHubEvent, Action: "closed"}, Closed, OpEnd, nil},
 		"T45": {st(Work), Event{Kind: KGitHubEvent, Readiness: "Ready"}, Work, OpRecord, nil},
 	}
@@ -259,5 +264,64 @@ func TestBuildStartWritesInProgress(t *testing.T) {
 	}
 	if err != nil || !slices.Equal(ops, []string{OpAllocateBuild, OpSetStatus, OpStartChild}) || effs[1].Arg != "in_progress" {
 		t.Fatalf("%v %v", ops, err)
+	}
+}
+
+// TestBuildFaultNeverReachesClosure: a fault on the build child, from the error or from the result, is T19, not T18.
+func TestBuildFaultNeverReachesClosure(t *testing.T) {
+	s := State{Issue: st(Work).Issue, Stage: Work, Child: child}
+	for name, e := range map[string]Event{
+		"error":  {Kind: KChildEnded, ChildID: child, Fault: "boom"},
+		"result": {Kind: KChildEnded, ChildID: child, Result: contracts.BuildResult{Fault: "boom"}},
+	} {
+		ns, effs, err := Apply(s, e)
+		if err != nil || ns.Stage == Closure || !slices.Equal(effectRows(effs), []string{"T19"}) || hasOp(effs, OpRunClosureChecks, "") || hasOp(effs, OpSetStatus, "") {
+			t.Errorf("%s: stage %q effects %v err %v", name, ns.Stage, effs, err)
+		}
+	}
+}
+
+// TestGatesFollowTheRow: policy is asked only for gates of the row the answers so far lead to.
+func TestGatesFollowTheRow(t *testing.T) {
+	e := ready(true)
+	e.Answers = nil
+	if g := Gates(st(Backlog), e); g != "SetReady" {
+		t.Fatalf("first gate = %q", g)
+	}
+	e.Answers = map[string]policy.Decision{"SetReady": {Outcome: policy.Allow}}
+	if g := Gates(st(Backlog), e); g != "StartBuild" {
+		t.Fatalf("second gate = %q", g)
+	}
+	e.Answers = map[string]policy.Decision{"SetReady": {Outcome: policy.Deny}} // T7: no build, so no StartBuild
+	if g := Gates(st(Backlog), e); g != "" {
+		t.Fatalf("after a deny = %q", g)
+	}
+	e.Answers = nil
+	for _, s := range []State{st(Work), st(Closure), {Issue: st(Work).Issue, Stage: Work, Holds: []Hold{Incident}}} { // T45 or held
+		if g := Gates(s, e); g != "" {
+			t.Errorf("stage %s gate = %q", s.Stage, g)
+		}
+	}
+	if g := Gates(st(Backlog), ready(false)); g != "" { // parked
+		t.Errorf("parked gate = %q", g)
+	}
+}
+
+// TestGatesRepeatable pins Gates as a pure function of its inputs: repeated calls with the same answers agree.
+func TestGatesRepeatable(t *testing.T) {
+	for name, answers := range map[string]map[string]policy.Decision{
+		"none":  nil,
+		"ready": {"SetReady": {Outcome: policy.Allow}},
+		"deny":  {"SetReady": {Outcome: policy.Deny}},
+		"both":  allow,
+	} {
+		e := ready(true)
+		e.Answers = answers
+		want := Gates(st(Backlog), e)
+		for range 50 {
+			if got := Gates(st(Backlog), e); got != want {
+				t.Fatalf("%s: Gates = %q, then %q", name, want, got)
+			}
+		}
 	}
 }

@@ -111,6 +111,11 @@ func refuses(s State, e Event) bool {
 // parkedBacklog is rule 19: in backlog, T6, T7 and T56 need Todo.
 func parkedBacklog(s State, e Event) bool { return s.Stage == Backlog && !e.Snapshot.Todo }
 
+// faulted is T19's trigger: the build child ended with an error, or its result carries a terminal fault.
+func (e Event) faulted() bool { return e.Fault != "" || e.Result.Fault != "" }
+
+func endsBuild(s State, e Event) bool { return e.ChildID == s.Child && s.Child != "" }
+
 func (e Event) allows(gate string) bool { return e.Answers[gate].Outcome == policy.Allow }
 
 type guard func(State, Event) bool
@@ -143,7 +148,8 @@ var guards = map[string]guard{
 		return refuses(s, e) && e.BodyFail
 	},
 	"T17": func(State, Event) bool { return true },
-	"T18": func(s State, e Event) bool { return e.ChildID == s.Child && s.Child != "" && e.Fault == "" },
+	"T18": func(s State, e Event) bool { return endsBuild(s, e) && !e.faulted() },
+	"T19": func(s State, e Event) bool { return endsBuild(s, e) && e.faulted() },
 	"T35": func(_ State, e Event) bool { return e.Action == "closed" },
 }
 
@@ -176,6 +182,7 @@ var Table = machine.Table[Stage, Kind, Effect]{
 		{ID: "T56", From: []Stage{Backlog, Refinement}, Event: KGitHubEvent, To: Backlog, Reqs: []string{"ISSUE-R6", "ISSUE-R37", "ISSUE-R33"}},
 		{ID: "T17", From: []Stage{Work}, Event: KEnterWork, Reqs: []string{"ISSUE-R12", "ISSUE-R33", "ISSUE-R38", "ISSUE-R18"}},
 		{ID: "T18", From: []Stage{Work}, Event: KChildEnded, To: Closure, Reqs: []string{"ISSUE-R13", "ISSUE-R35"}},
+		{ID: "T19", From: []Stage{Work}, Event: KChildEnded, Reqs: []string{"ISSUE-R25", "ISSUE-R35", "ISSUE-R41"}},
 		{ID: "T35", Event: KGitHubEvent, To: Closed, Reqs: []string{"ISSUE-R21", "ISSUE-R17", "ISSUE-R36"}},
 		{ID: "T45", Reqs: []string{"ISSUE-R27", "ISSUE-R42"}}, // the ignore table, in ignored
 	}, laterRows()...),
@@ -188,7 +195,7 @@ var later = []struct {
 	event Kind
 }{
 	{"T23 T39 T57", nil, KGitHubEvent}, {"T8 T9 T10 T11 T12 T13 T14 T15 T29 T30 T31 T32 T48 T58", nil, "run_result"},
-	{"T16 T40 T53 T54", nil, "recheck_dependency"}, {"T19 T52 T59 T61", nil, KChildEnded},
+	{"T16 T40 T53 T54", nil, "recheck_dependency"}, {"T52 T59 T61", nil, KChildEnded},
 	{"T20 T21 T22 T47", nil, "link_pr"}, {"T24", nil, "recheck_child"}, {"T25 T26 T27 T28 T33 T49 T50 T60", nil, "closure_checks"},
 	{"T34 T36 T37 T41", nil, KGitHubEvent}, {"T38", nil, "hand_back"}, {"T42 T43", nil, "timer"},
 	{"T44", nil, "clear_incident"}, {"T55", nil, "continue_moved_issue"},
@@ -240,6 +247,40 @@ func enterWork(s State, e Event) (State, []Effect) {
 	s.Build++ // skeleton: AllocateBuild's no-op, Build plus 1 (rule 14)
 	s.Child = ids.Build(s.Issue.Owner, s.Issue.Repo, s.Issue.N, s.Build)
 	return s, []Effect{{Op: OpAllocateBuild, Row: "T17"}, {Op: OpSetStatus, Arg: "in_progress", Row: "T17"}, {Op: OpStartChild, Arg: s.Child, Row: "T17"}}
+}
+
+// rowGates are the decision points each row names in policies.
+var rowGates = map[string][]string{
+	"T2": {"SetReady", "StartBuild"}, "T6": {"SetReady", "StartBuild"},
+	"T3": {"SetReady"}, "T7": {"SetReady"}, "T56": {"SetReady"}, "T17": {"StartBuild"},
+}
+
+// Gates is the next gate the driver should ask Decide about, or "" when none is left (rule 8). It picks the row
+// the answers so far lead to, taking an unanswered gate as allowed, and returns that row's first unanswered gate.
+// A deny changes the row, so the driver asks again after each answer and never asks a gate of a row not taken.
+func Gates(s State, e Event) string {
+	if slices.Contains(s.Holds, Incident) {
+		return "" // rule 4: only the incident rows run, and none names a gate
+	}
+	probe := e
+	probe.Answers = map[string]policy.Decision{}
+	for _, g := range []string{"SetReady", "StartBuild"} { // a fixed slice: ranging a map is non-deterministic
+		probe.Answers[g] = policy.Decision{Outcome: policy.Allow}
+		if d, ok := e.Answers[g]; ok {
+			probe.Answers[g] = d
+		}
+	}
+	for _, r := range Table.Candidates(s.Stage, e.Kind) {
+		if g, ok := guards[r.ID]; ok && r.Guard != "later" && g(s, probe) {
+			for _, name := range rowGates[r.ID] {
+				if _, asked := e.Answers[name]; !asked {
+					return name
+				}
+			}
+			return ""
+		}
+	}
+	return ""
 }
 
 // Apply is pure. It picks the first written row whose guard holds, then the ignore table, then a later row.
@@ -327,6 +368,17 @@ func take(id string, s State, e Event) (State, []Effect, error) {
 		s.Results = append(s.Results, e.Result)
 		return s, []Effect{{Op: OpRecordBuildResult, Row: id}, {Op: OpSetStatus, Arg: "in_review", Row: id},
 			{Op: OpRunClosureChecks, Row: id}, rec(id, "issue_child_ended")}, nil
+	case "T19": // the issue stays in work under hold incident, never Closure. The designed row enters Closure and
+		// runs the checks first; that is left for later (T44).
+		s.Child = ""
+		s.Results = append(s.Results, e.Result)
+		s.Fault = e.Fault
+		if s.Fault == "" {
+			s.Fault = e.Result.Fault
+		}
+		s.Holds = append(s.Holds, Incident)
+		s.Resume = s.Stage
+		return s, []Effect{{Op: OpRecordBuildResult, Row: id}, rec(id, "issue_fault")}, nil
 	case "T35": // the graph effects of rule 6 are left for later
 		effs := []Effect{}
 		if s.Child != "" {

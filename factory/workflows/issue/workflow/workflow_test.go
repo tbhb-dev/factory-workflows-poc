@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	bactivities "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/build/activities"
 	bworkflow "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/build/workflow"
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/github"
+	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/internal/policy"
 	iactivities "github.com/tbhb-dev/pr-workflow-spike/factory/workflows/issue/activities"
 	"github.com/tbhb-dev/pr-workflow-spike/factory/workflows/issue/workflow"
 )
@@ -193,6 +195,29 @@ func TestTodoGatesTheBuild(t *testing.T) {
 				t.Errorf("build starts = %d, want %d", builds, c.builds)
 			}
 		})
+	}
+}
+
+// TestDeniedReadyAsksNoStartBuild: the row is chosen first. A denied SetReady takes T7, which starts no build,
+// so the audit must not show an allowed StartBuild.
+func TestDeniedReadyAsksNoStartBuild(t *testing.T) {
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+	workflow.Register(env, iactivities.New())
+	bworkflow.Register(env, bactivities.New())
+	var asked []string
+	env.OnActivity("Decide", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+		asked = append(asked, args.Get(1).(map[string]any)["Action"].(string))
+	}).Return(policy.Decision{Outcome: policy.Deny}, nil)
+	env.SetStartWorkflowOptions(client.StartWorkflowOptions{ID: "issue/o/r/5"})
+	ready := workflow.Signal{Delivery: "d1", Kind: "issues", Action: "edited", Sender: "ann", Fields: map[string]string{"readiness": "Ready", "todo": "true"}}
+	env.RegisterDelayedCallback(func() { env.SignalWorkflow("github_event", ready) }, time.Second)
+	env.RegisterDelayedCallback(func() {
+		env.SignalWorkflow("github_event", workflow.Signal{Delivery: "d2", Kind: "issues", Action: "closed", Sender: "ann"})
+	}, 2*time.Second)
+	env.ExecuteWorkflow("Issue")
+	if !slices.Equal(asked, []string{"SetReady"}) {
+		t.Errorf("policy asked %v, want [SetReady]", asked)
 	}
 }
 
