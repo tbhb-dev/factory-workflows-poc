@@ -14,7 +14,7 @@ while :; do
     sha=$(git ls-remote "https://github.com/$SPIKE_REPO.git" refs/heads/main | cut -f1)
     cur=$(cat "$D/current" 2>/dev/null || true)
     if [ -n "$sha" ] && [ "b-${sha:0:12}" != "$cur" ] && [ "b-${sha:0:12}" != "$(cat "$D/failed" 2>/dev/null || true)" ]; then
-      # The repo is public: read the check runs without a token (the loop-worker App client is gone). That is 60 requests an
+      # The repo is public: read the check runs without a token. That is 60 requests an
       # hour, so a commit that is not green yet is looked at once a minute and a half, not on every poll.
       now=$(date +%s)
       if [ "$sha" != "${last_sha:-}" ] || [ $((now - ${last_at:-0})) -ge 90 ]; then

@@ -102,3 +102,37 @@ func TestDecideErrorIsAFault(t *testing.T) {
 		t.Error("RecordEvent = 0, want the pr_fault event")
 	}
 }
+
+// TestStateQuery: the "state" query (read by factory/ui) answers before the first signal and after it.
+func TestStateQuery(t *testing.T) {
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+	a := activities.New()
+	a.SetPR(prRef, activities.Snap{Author: "ann", Merged: true, Closed: true})
+	workflow.Register(env, a)
+	a.RegisterShared(env)
+	env.SetStartWorkflowOptions(client.StartWorkflowOptions{ID: "pr/o/r/7"})
+	stage := func() string {
+		v, err := env.QueryWorkflow("state")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var s struct{ Stage string }
+		if err := v.Get(&s); err != nil {
+			t.Fatal(err)
+		}
+		return s.Stage
+	}
+	var before, after string
+	env.RegisterDelayedCallback(func() { before = stage() }, time.Second)
+	env.RegisterDelayedCallback(func() { env.SignalWorkflow("github_event", opened) }, 2*time.Second)
+	env.RegisterDelayedCallback(func() { after = stage() }, 3*time.Second)
+	env.RegisterDelayedCallback(func() { env.SignalWorkflow("github_event", merged) }, 4*time.Second)
+	env.ExecuteWorkflow("PR")
+	if before == "" {
+		t.Errorf("no stage before the first signal")
+	}
+	if after == "" || after == before {
+		t.Errorf("stage after the first signal = %q, before = %q; want a different, nonempty stage", after, before)
+	}
+}

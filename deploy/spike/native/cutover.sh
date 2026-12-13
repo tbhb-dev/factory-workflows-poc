@@ -2,15 +2,15 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright Tony Burns
 # Shared by deploy.sh, rollback.sh and services.sh; source it, do not run it. Needs env.sh sourced (SPIKE_STATE_DIR) and
-# the `temporal` CLI. A build lives in $S/builds/<build id>/{webhooks,dispatcher,tbhbdev-workflows,spike}. Three
-# instances run as the current build: edge (factory/webhooks: verifies the GitHub signature, publishes to NATS),
-# dispatcher (factory/dispatcher serve: NATS to Temporal) and workflows (factory/workflows, the Temporal worker). The
-# workflows worker of the build they replace keeps polling, worker-only (a "drainer"), so workflows pinned to that
-# build finish on it. Nothing here starts loop-worker.
+# the `temporal` CLI. A build lives in $S/builds/<build id>/{tbhbdev-events,dispatcher,tbhbdev-workflows,ui}. Four
+# instances run as the current build: edge (factory/events: verifies the GitHub signature, publishes to NATS),
+# dispatcher (factory/dispatcher serve: NATS to Temporal), workflows (factory/workflows, the Temporal worker) and ui
+# (factory/ui, the read-only web UI). The workflows worker of the build they replace keeps polling, worker-only (a
+# "drainer"), so workflows pinned to that build finish on it. Nothing else runs.
 S=$SPIKE_STATE_DIR; D=$S/deploy; B=$S/builds
 DEPLOYMENT=${SPIKE_DEPLOYMENT:-tbhbdev-workflows}
 export SPIKE_DEPLOYMENT=$DEPLOYMENT
-INSTANCES="edge dispatcher workflows"
+INSTANCES="edge dispatcher workflows ui"
 TADDR=${TEMPORAL_ADDRESS:-127.0.0.1:${SPIKE_TEMPORAL_PORT:-7233}}
 mkdir -p "$D" "$B" "$S/run" "$S/logs"
 
@@ -32,14 +32,16 @@ stop_pid() { # file: TERM, then KILL after 20 s
   for _ in $(seq 40); do kill -0 "$p" 2>/dev/null || break; sleep 0.5; done
   kill -KILL "$p" 2>/dev/null || true; rm -f "$1"
 }
-has_build() { # build id -> 0 when the build has every binary of the current design (a pre-change build has loop-worker only)
-  [ -x "$B/$1/webhooks" ] && [ -x "$B/$1/dispatcher" ] && [ -x "$B/$1/tbhbdev-workflows" ]
+edge_bin() { [ -x "$B/$1/tbhbdev-events" ] && echo tbhbdev-events || echo webhooks; }  # builds from before the rename have webhooks
+has_build() { # build id -> 0 when the build has the binaries of the workflows stack (a build from before it has none of them)
+  [ -x "$B/$1/$(edge_bin "$1")" ] && [ -x "$B/$1/dispatcher" ] && [ -x "$B/$1/tbhbdev-workflows" ]
 }
+ui_bin() { [ -x "$B/$1/ui" ] && echo "$B/$1/ui"; }  # a build from before the UI move has no ui
 start_inst() { # instance build-id: the instance's process, as that build; "drain-workflows" is the worker only
   local inst=$1 id=$2 pidf=$S/run/$1.pid
   case $inst in
   edge)
-    SPIKE_BUILD_ID=$id nohup "$B/$id/webhooks" --instance edge --addr "127.0.0.1:${SPIKE_WEBHOOK_PORT:-47650}" \
+    SPIKE_BUILD_ID=$id nohup "$B/$id/$(edge_bin "$id")" --instance edge --addr "127.0.0.1:${SPIKE_WEBHOOK_PORT:-47650}" \
       --repo "$SPIKE_REPO" --secret-file "$SPIKE_WEBHOOK_SECRET_FILE" --nats "${NATS_URL:-nats://127.0.0.1:4222}" \
       >>"$S/logs/edge.log" 2>&1 & ;;
   dispatcher)
@@ -47,6 +49,10 @@ start_inst() { # instance build-id: the instance's process, as that build; "drai
       --parks "$S/parks" >>"$S/logs/dispatcher.log" 2>&1 & ;;
   workflows)
     SPIKE_BUILD_ID=$id nohup "$B/$id/tbhbdev-workflows" --addr "$TADDR" >>"$S/logs/workflows.log" 2>&1 & ;;
+  ui)
+    [ -n "$(ui_bin "$id")" ] || { log "build $id has no ui binary; ui not started"; return 0; }
+    SPIKE_BUILD_ID=$id nohup "$B/$id/ui" --addr "127.0.0.1:${SPIKE_UI_PORT:-8190}" --temporal "$TADDR" \
+      >>"$S/logs/ui.log" 2>&1 & ;;
   drain-workflows)
     pidf=$S/run/drain-workflows-$id.pid
     SPIKE_BUILD_ID=$id nohup "$B/$id/tbhbdev-workflows" --addr "$TADDR" >>"$S/logs/drain-workflows-$id.log" 2>&1 & ;;
@@ -60,14 +66,17 @@ wait_pollers() { # build id: the build's workflow task queue lists pollers (a ve
   done
   return 1
 }
-wait_serving() { # dispatcher-log-offset: both processes are up, the edge accepts connections and the
+wait_serving() { # dispatcher-log-offset: the processes are up, the edge accepts connections and the
   # dispatcher has logged "serving" (its JetStream subscription exists) since this start. A process that exited fails at once.
   local port=${SPIKE_WEBHOOK_PORT:-47650} edge=0 disp=0
   for _ in $(seq 40); do
     alive_pid "$S/run/edge.pid" && alive_pid "$S/run/dispatcher.pid" || return 1
     (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null && edge=1
     tail -c "+$(($1 + 1))" "$S/logs/dispatcher.log" 2>/dev/null | grep -q 'INFO serving' && disp=1
-    [ $edge = 1 ] && [ $disp = 1 ] && return 0
+    # a build without a ui binary starts none (no pid file); a ui that was started and died (port taken) fails the deploy
+    local ui=1
+    if [ -e "$S/run/ui.pid" ]; then alive_pid "$S/run/ui.pid" || return 1; (exec 3<>"/dev/tcp/127.0.0.1/${SPIKE_UI_PORT:-8190}") 2>/dev/null || ui=0; fi
+    [ $edge = 1 ] && [ $disp = 1 ] && [ $ui = 1 ] && return 0
     sleep 1
   done
   return 1
@@ -85,26 +94,21 @@ restore_old() { # old-id: stop the new build, start OLD's instances again (nothi
 # cutover NEW_ID: make NEW_ID the current build. Used for a deploy and, with the previous id, for a rollback.
 cutover() {
   local new=$1 old; old=$(cat "$D/current" 2>/dev/null || true)
-  has_build "$new" || { log "build $new is missing webhooks, dispatcher or tbhbdev-workflows (a build from before the new design has loop-worker only; it is not started)"; return 1; }
+  has_build "$new" || { log "build $new is missing tbhbdev-events, dispatcher or tbhbdev-workflows; it is not started"; return 1; }
   # A drainer already running for NEW (a rollback target) is replaced by the full worker below.
   stop_pid "$S/run/drain-workflows-$new.pid"
   if [ "$old" = "$new" ]; then log "build $new is already current; restarting"; fi
-  # The old worker hands its pinned workflows to a drainer when the old build is one of the new design. A build from
-  # before it ran loop-worker, which is not started here: its pinned workflows lose their pollers, and are not terminated.
+  # The old worker hands its pinned workflows to a drainer when the old build has a workflows worker.
   if [ -n "$old" ] && [ "$old" != "$new" ] && alive_pid "$S/run/workflows.pid"; then
     stop_pid "$S/run/workflows.pid"
     if has_build "$old"; then start_inst drain-workflows "$old"
-    else log "build $old predates the new design: no drainer (nothing of it is started)"; fi
+    else log "build $old has no workflows worker: no drainer"; fi
   else stop_pid "$S/run/workflows.pid"; fi
-  # The edge and the dispatcher are not versioned; they restart on the new build (the edge's port is freed first).
-  for i in edge dispatcher; do stop_pid "$S/run/$i.pid"; done
+  # The edge, the dispatcher and the ui are not versioned; they restart on the new build (their ports are freed first).
+  for i in edge dispatcher ui; do stop_pid "$S/run/$i.pid"; done
   local doff
   doff=$(wc -c <"$S/logs/dispatcher.log" 2>/dev/null || echo 0)
   for i in $INSTANCES; do start_inst "$i" "$new"; done
-  # Processes of the loop-worker deploy (worker.pid, drain-edge-*, drain-worker-*) are not touched. Nothing starts them again.
-  for p in "$S"/run/worker.pid "$S"/run/drain-edge-*.pid "$S"/run/drain-worker-*.pid; do
-    alive_pid "$p" && log "loop-worker process still running from before the new design: $(basename "$p" .pid) pid $(cat "$p"); stop it when its workflows are done"
-  done
   if ! wait_pollers "$new"; then
     log "build $new never registered pollers; stopping it"
     restore_old "$old"; return 1

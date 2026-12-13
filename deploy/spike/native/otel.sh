@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright Tony Burns
 #
-# Native file-backed OpenTelemetry Collector (contrib). Same config as the compose `otelcol` service.
+# Native file-backed OpenTelemetry Collector (contrib).
 # Usage: otel.sh install|start|stop|status   (SPIKE_STATE_DIR names the state folder; exports land in $SPIKE_STATE_DIR/otel)
 set -euo pipefail
 S=${SPIKE_STATE_DIR:?set SPIKE_STATE_DIR}

@@ -239,11 +239,16 @@ func PR(ctx workflow.Context) error {
 	d := &driver{id: info.WorkflowExecution.ID, ref: prRef(info.WorkflowExecution.ID), seen: map[string]bool{}}
 	d.skeleton = !ForceLive && mode.FromNamespace(info.Namespace) == mode.Skeleton
 	ch := workflow.GetSignalChannel(ctx, "github_event")
+	s := machine.State{PR: d.ref, Stage: machine.Start}
+	// The UI (factory/ui) reads the machine state through this query. A query writes no history, so it does not change replay.
+	if err := workflow.SetQueryHandler(ctx, "state", func() (machine.State, error) { return s, nil }); err != nil {
+		return err
+	}
 	var first Signal
 	ch.Receive(ctx, &first)
 	d.seen[first.Delivery] = true
 	trig := d.event(ctx, first)
-	s := d.apply(ctx, machine.State{PR: d.ref, Stage: machine.Start},
+	s = d.apply(ctx, s,
 		machine.Event{Kind: machine.KStart, Trigger: &trig, Delivery: first.Delivery, Sender: first.Sender})
 	if (ForceReview || mode.FromNamespace(info.Namespace) == mode.Live) && s.Stage == machine.Ready && !d.review(ctx) { // live: from Ready to the merge queue
 		_ = d.call(ctx, "RecordEvent", events.Event{Kind: events.Fault("pr"), WorkflowID: d.id}, nil)

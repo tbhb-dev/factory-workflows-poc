@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tony Burns
 
-// Package client holds the code that calls GitHub. The App authentication is copied from
-// factory/loop-worker/internal/ghclient, which this module can't import.
+// Package client holds the code that calls GitHub.
 package client
 
 import (

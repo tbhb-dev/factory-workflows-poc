@@ -144,7 +144,7 @@ func main() {
 	}
 }
 
-// githubClient builds the spike App's client from the credentials the loop worker uses, or returns nil when they
+// githubClient builds the spike App's client from the App credentials, or returns nil when they
 // aren't set. The key comes from 1Password Connect (SPIKE_APP_OP_REF, "vault/item" with app_id and private_key)
 // or, in tests, SPIKE_GITHUB_APP_KEY_FILE, and stays in memory; no error prints it. A reference that cannot be
 // read stops the worker: stubbed reads would leave PR workflows unable to finish. SPIKE_REPO names the one
@@ -198,7 +198,7 @@ func connectApp(ref string) (app string, key []byte) {
 	return strings.TrimSpace(f["app_id"]), []byte(connect.RebuildPEM(f["private_key"]))
 }
 
-// runLauncher builds the local run launcher from SPIKE_LOCAL_RUNS=1 and the settings loop-worker's serve reads
+// runLauncher builds the local run launcher from SPIKE_LOCAL_RUNS=1 and the run settings
 // (SPIKE_STATE_DIR, SPIKE_CLAUDE_BIN, SPIKE_RUN_PATH, SPIKE_GITLEAKS), plus SPIKE_CLAUDE_TOKEN_FILE and
 // SPIKE_RUN_MODEL. It returns nil when runs aren't switched on.
 func runLauncher(gh *ghclient.Client) *runclient.Local {

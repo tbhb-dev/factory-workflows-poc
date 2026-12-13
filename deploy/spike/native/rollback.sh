@@ -4,9 +4,9 @@
 # THE ESCAPE HATCH. A merged change broke the service that would fix it? Run this by hand on the host:
 #   deploy/spike/native/rollback.sh            # pin the previous build (what `deploy/previous` names) and restart
 #   deploy/spike/native/rollback.sh b-0123abcd # pin a named build (ls $SPIKE_STATE_DIR/builds)
-# It restarts the edge, dispatcher and workflows worker from that build's binaries, makes the build the deployment's
-# current version, and turns the broken build's worker into a drainer. A build from before the new design (loop-worker
-# only) is refused: nothing here starts loop-worker. It needs only this folder, the binaries in builds/ and the temporal CLI; it does not
+# It restarts the edge, dispatcher, workflows worker and ui from that build's binaries, makes the build the deployment's
+# current version, and turns the broken build's worker into a drainer. A build without the workflows binaries is
+# refused. It needs only this folder, the binaries in builds/ and the temporal CLI; it does not
 # build, fetch, or ask the service. Stop the self-deploy watcher first so it doesn't redeploy the bad main:
 #   touch $SPIKE_STATE_DIR/deploy/pause
 set -euo pipefail

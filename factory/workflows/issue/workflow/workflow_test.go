@@ -83,6 +83,41 @@ func TestDecideErrorIsAFault(t *testing.T) {
 	}
 }
 
+// TestStateQuery: the "state" query (read by factory/ui) answers before the first signal and after it.
+func TestStateQuery(t *testing.T) {
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+	workflow.Register(env, iactivities.New())
+	bworkflow.Register(env, bactivities.New())
+	env.SetStartWorkflowOptions(client.StartWorkflowOptions{ID: "issue/o/r/5"})
+	stage := func() string {
+		v, err := env.QueryWorkflow("state")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var s struct{ Stage string }
+		if err := v.Get(&s); err != nil {
+			t.Fatal(err)
+		}
+		return s.Stage
+	}
+	var before, after string
+	env.RegisterDelayedCallback(func() { before = stage() }, time.Second)
+	ready := workflow.Signal{Delivery: "d1", Kind: "issues", Action: "edited", Sender: "ann", Fields: map[string]string{"readiness": "Ready"}}
+	env.RegisterDelayedCallback(func() { env.SignalWorkflow("github_event", ready) }, 2*time.Second)
+	env.RegisterDelayedCallback(func() { after = stage() }, 3*time.Second)
+	env.RegisterDelayedCallback(func() {
+		env.SignalWorkflow("github_event", workflow.Signal{Delivery: "d2", Kind: "issues", Action: "closed", Sender: "ann"})
+	}, 4*time.Second)
+	env.ExecuteWorkflow("Issue")
+	if before == "" {
+		t.Errorf("no stage before the first signal")
+	}
+	if after == "" || after == before {
+		t.Errorf("stage after the first signal = %q, before = %q; want a different, nonempty stage", after, before)
+	}
+}
+
 // TestRedeliveredEventAppliesOnce is S2: GitHub sends one delivery twice. The second send must not take a row
 // (it used to take T45 and record a github_event).
 func TestRedeliveredEventAppliesOnce(t *testing.T) {

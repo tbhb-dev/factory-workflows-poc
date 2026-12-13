@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tony Burns
 
-// Package client launches runs on this machine. It is the working launcher of factory/loop-worker/internal/launcher
-// (Local), cut to what the build and PR workflows use: no account pick or meter, no run identity, no cap. This
-// module can't import that package.
+// Package client launches runs on this machine, cut to what the build and PR workflows use: no account pick or
+// meter, no run identity, no cap.
 package client
 
 import (
